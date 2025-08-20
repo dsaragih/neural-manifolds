@@ -1,0 +1,10 @@
+defaults:
+  - bp_simple_cnn3_am
+
+name: am_nfn
+
+
+meta_learner:
+  dataset: cifar10
+  system: ae_mmfm_t
+  generative_model_path: 

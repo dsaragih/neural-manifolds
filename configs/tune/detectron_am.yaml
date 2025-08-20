@@ -1,0 +1,48 @@
+name: bp_simple
+
+# NOT USED
+model:
+  _target_: models.model_defs.CNN3
+  # _target_: models.convnet3.ConvNet3_cifar100
+  num_classes: 10
+
+meta_learner:
+  dataset: cifar10
+  system: ae_mmfm_t
+  generative_model_path: /root/workspace/flow-to-learn/unencoded-cfm/outputs-cifar10/ae_mmfm_t/generative.pth
+
+tune:
+  num_epochs: 100
+  val_every_n_epochs: 5
+  max_train_samples: 3
+  ema_alpha: 0.0
+  n_agree_tradeoff: 1
+  save: True
+  deterministic: True
+  am_step_every_n_batches: 3
+
+  scheduler:
+    type: torch
+    config:
+      _target_: torch.optim.lr_scheduler.CosineAnnealingLR
+      T_max: ${tune.tune.num_epochs}
+      eta_min: 1e-6
+    # type: cosine_schedule_with_warmup
+    # config:
+    #   warmup_start_epoch: 0
+    #   num_warmup_epochs: 10
+    #   num_cycles: 0.5
+    #   max_epochs: ${tune.tune.num_epochs}
+    #   min_lr: 5e-7
+  max_grad_norm: 1.0
+  optimizer: 
+    _target_: torch.optim.AdamW 
+    lr: 1.5e-5
+    weight_decay: 5e-4
+
+adjoint_matching:
+  m: 8
+  step_size: 0.025
+  reward_lr: 1.5
+  reward_weight_decay: 0.0000
+  reward_momentum: 0.01

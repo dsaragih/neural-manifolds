@@ -1,0 +1,30 @@
+defaults:
+  - task: model_retrieval
+  - system: ae_mmfm_conditional_model_retrieval
+  - _self_
+
+device:
+  cuda_visible_devices: "0,1,2,3,4,5,6"
+  id: 0
+  cuda: cuda:${device.id}
+
+dir_prefix: /workspace/flow-to-learn
+
+# load_system_checkpoint: /home/ubuntu/flowtolearn-D2NWG/data/pdiff/outputs/model_retrieval/ae_cfm/20250208_215214/checkpoints/last.ckpt
+load_system_checkpoint: 
+mode: train
+
+seed: 42
+process_title: p-diff
+
+output_dir: ${dir_prefix}/outputs/model_retrieval
+version: ${now:%Y%m%d_%H%M%S}
+
+
+hydra:
+  output_subdir: config/${version}
+  run:
+    dir: ${output_dir}
+  sweep:
+    dir: ${output_dir}
+    subdir: ${hydra.job.override_dirname}

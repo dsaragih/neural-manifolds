@@ -1,0 +1,78 @@
+name: classification
+
+save_root: param_data_mmfm/cnn3
+
+data:
+  # data_root: /home/ubuntu/Virginia/flow-to-learn/data/stl10
+  data_root: ${dir_prefix}/data/stl10
+  dataset: stl
+  batch_size: 128
+  num_workers: 1
+  model: cnn3
+
+# CNN dataset loading parameters.
+data_format: mmfm # mfm or graph_mfm
+
+model:
+  _target_: models.model_defs.NNmodule
+  config:
+    model::type: CNN3
+    model::channels_in: 3
+    model::o_dim: 10
+    model::nlin: "tanh"
+    model::dropout: 0.0
+    model::init_type: "kaiming_normal"
+    model::use_bias: true
+    model::num_classes: 10
+    optim::optimizer: "adam"
+    optim::lr: 0.0003
+    optim::wd: 0.000
+  cuda: true
+
+
+create_from_timm: False
+
+# optimizer for training task model
+optimizer:
+  _target_: torch.optim.SGD
+  lr: 0.1
+  momentum: 0.9
+  weight_decay: 0.0005
+
+finetune_optimizer:
+  _target_: torch.optim.AdamW
+  lr: 1e-3
+  weight_decay: 5e-4
+
+# lr scheduler for training task optimizer
+lr_scheduler:
+  _target_: torch.optim.lr_scheduler.MultiStepLR
+  milestones: [30, 60, 90, 100]
+  gamma: 0.2
+  # save_learning_rate: 0.05
+
+save_intermediate_weights: True
+quick_save: True
+num_metric_savepoints: 4
+num_metric_savepoints_per_epoch: 50
+
+epoch: 100
+save_num_model: 200
+train_layer: all
+align: false
+normalize: false
+# parameter data root
+param:
+  data_root: ${dir_prefix}/param_data_mmfm/cnn3/stl10/data.pt
+  mfm_data_root: ${dir_prefix}/param_data_mmfm/cnn3/stl10/mfm_data.pt
+  # data_root: /home/ubuntu/Virginia/flow-to-learn/param_data_vgg/stl10/data.pt
+  k: 32
+  use_dense_weights: True
+  val_batch_size: 4
+  test_batch_size: 16
+  num_workers: 4
+  num_rand_sample: 0
+  channels_in: 3
+
+
+model_save_dir: ${dir_prefix}/outputs-mmfm-mini/cnn3/stl10

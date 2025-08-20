@@ -1,0 +1,27 @@
+defaults:
+  - task: cifar10_mmfm_cnn3
+  - system: ae_mmfm_d2n_ae
+  - _self_
+
+dir_prefix: /workspace/flow-to-learn
+
+device:
+  cuda_visible_devices:  "0,1,2,3,4,5,6"
+  id: 0
+  cuda: cuda:${device.id}
+
+load_system_checkpoint: 
+mode: train
+
+seed: 42
+process_title: p-diff
+
+output_dir: ${dir_prefix}/outputs-jko-testing/cnn3/${task.data.dataset}
+
+hydra:
+  output_subdir: config
+  run:
+    dir: ${output_dir}
+  sweep:
+    dir: ${output_dir}
+    subdir: ${hydra.job.override_dirname}

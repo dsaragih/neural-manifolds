@@ -1,0 +1,27 @@
+defaults:
+  - task: inr_recon
+  - system: stylize_siren
+  - _self_
+
+dir_prefix: /workspace/flow-to-learn
+
+device:
+  cuda_visible_devices:  "0,1,2,3,4,5,6"
+  id: 0
+  cuda: cuda:${device.id}
+
+load_system_checkpoint: 
+mode: train
+
+seed: 40
+process_title: stylize
+
+output_dir: /workspace/neural-manifolds/stylize_siren
+
+hydra:
+  output_subdir: config
+  run:
+    dir: ${output_dir}
+  sweep:
+    dir: ${output_dir}
+    subdir: ${hydra.job.override_dirname}

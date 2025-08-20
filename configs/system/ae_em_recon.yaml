@@ -1,0 +1,77 @@
+defaults:
+  - em_recon
+
+name: ae_em_recon
+use_ae: true
+
+ae_model:
+  _target_: core.module.modules.monomial_encoder.InvariantNFN_HNPS_AutoEncoder
+  input_noise_factor: 0.001
+  latent_noise_factor: 0.001
+  enc_dec_config:
+    hchannels: [256,256,256,256]
+    normalize: false
+    lnorm: null
+    append_stats: false
+    init_type: "xavier_normal" #kaiming_normal , pytorch_default , xavier_normal , xavier_uniform
+    model_type: "S_sin_abs"
+    concat: True
+
+    mode: HNPS
+    embedding_dim: 256
+
+    pos_enc_cls: 
+      _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+      _partial_: true
+
+    inp_enc_cls: 
+      _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
+      _partial_: true
+      mapping_size: 128
+      scale: 3
+
+    head_cls:
+      _target_: core.module.modules.monomial_nfn.MlpHead
+      _partial_: true
+      sigmoid: false
+      num_out: ${system.ae_model.enc_dec_config.embedding_dim}
+      lnorm: false
+      pool_mode: "HNPS_param_mul_L2"
+      h_size: 256
+      dropout: 0.0
+      output_scale: 1.0
+
+    feature_dropout: 0.0
+    learned_scale: false
+
+
+train:
+  split_step: 5000
+  ae_optimizer:
+    _target_: torch.optim.AdamW
+    lr: 1e-4
+    weight_decay: 2e-6
+
+  trainer:
+    callbacks:
+      - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+        dirpath: ${output_dir}/checkpoints
+        monitor: 'train/ae_loss'
+        mode: 'min'
+        save_top_k: 1
+        filename: 'best_ae'
+        save_last: false
+
+      - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+        dirpath: ${output_dir}/checkpoints
+        monitor: 'FID/val'
+        mode: 'min'
+        save_top_k: 1
+        filename: 'best'
+        save_last: false
+
+      - _target_: pytorch_lightning.callbacks.TQDMProgressBar
+        refresh_rate: 1
+
+      - _target_: pytorch_lightning.callbacks.LearningRateMonitor
+        logging_interval: 'step'

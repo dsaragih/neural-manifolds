@@ -1,0 +1,230 @@
+# for multiple base models (with different number of parameters)
+eval_task: model_retrieval
+
+name: classification_mr
+
+datasets:
+  - dataset: mnist
+    data_root: ${dir_prefix}/data/mnist
+    batch_size: 64 # 2
+    num_workers: 4 # 1
+  - dataset: fashionmnist
+    data_root: ${dir_prefix}/data/fashionmnist
+    batch_size: 64 # 2
+    num_workers: 4 # 1
+  - dataset: cifar10
+    data_root: ${dir_prefix}/data/cifar10
+    batch_size: 64 # 2
+    num_workers: 4 # 1
+  - dataset: stl
+    data_root: ${dir_prefix}/data/stl
+    batch_size: 64 # 2
+    num_workers: 4 # 1
+  # - dataset: usps
+  #   data_root: ${dir_prefix}/data/usps
+  #   batch_size: 64 # 2
+  #   num_workers: 4 # 1
+  # - dataset: svhn
+  #   data_root: ${dir_prefix}/data/svhn
+  #   batch_size: 64 # 2
+  #   num_workers: 4 # 1
+  # - dataset: kmnist
+  #   data_root: ${dir_prefix}/data/kmnist
+  #   batch_size: 64 # 2
+  #   num_workers: 4 # 1
+
+# model for dataconfig:
+
+models:
+  - dataset: mnist
+    model:
+      _target_: models.model_defs.NNmodule
+      config:
+        model::type: CNN3
+        model::channels_in: 1
+        model::o_dim: 4
+        model::nlin: "tanh"
+        model::dropout: 0.0
+        model::init_type: "kaiming_uniform"
+        model::use_bias: true
+        model::num_classes: 10
+        optim::optimizer: "adam"
+        optim::lr: 0.0003
+        optim::wd: 0.000
+    train_layers: "all"
+
+  - dataset: fashionmnist
+    model:
+      _target_: models.model_defs.NNmodule
+      config:
+        model::type: CNN3
+        model::channels_in: 1
+        model::o_dim: 4
+        model::nlin: "tanh"
+        model::dropout: 0.0
+        model::init_type: "kaiming_uniform"
+        model::use_bias: true
+        model::num_classes: 10
+        optim::optimizer: "adam"
+        optim::lr: 0.0003
+        optim::wd: 0.000
+        # optim::optimizer: "sgd"
+        # optim::lr: 0.1
+        # optim::momentum: 0.9
+        # optim::wd: 0.0005
+    train_layers: "all"
+
+  - dataset: usps
+    model:
+      _target_: models.model_defs.NNmodule
+      config:
+        model::type: CNN3
+        model::channels_in: 1
+        model::o_dim: 10
+        model::nlin: "tanh"
+        model::dropout: 0.0
+        model::init_type: "kaiming_uniform"
+        model::use_bias: true
+        model::num_classes: 10
+        optim::optimizer: "adam"
+        optim::lr: 0.0003
+        optim::wd: 1e-3
+    train_layers: "all"
+
+  - dataset: svhn
+    model:
+      _target_: models.model_defs.NNmodule
+      config:
+        model::type: CNN3
+        model::channels_in: 1
+        model::o_dim: 4
+        model::nlin: "tanh"
+        model::dropout: 0.0
+        model::init_type: "kaiming_uniform"
+        model::use_bias: true
+        model::num_classes: 10
+        optim::optimizer: "adam"
+        optim::lr: 0.003
+        optim::wd: 0.000
+    train_layers: "all"
+
+  - dataset: cifar10
+    model:
+      _target_: models.model_defs.NNmodule
+      config:
+        model::type: CNN3
+        model::channels_in: 3
+        model::o_dim: 10
+        model::nlin: "tanh"
+        model::dropout: 0
+        model::init_type: "kaiming_uniform"
+        model::use_bias: true
+        model::num_classes: 10
+        optim::optimizer: "adam"
+        optim::lr: 0.0003
+        optim::wd: 0.000
+        # optim::optimizer: "sgd"
+        # optim::lr: 0.1
+        # optim::momentum: 0.9
+        # optim::wd: 0.0005
+    train_layers: "all"
+
+  - dataset: stl
+    model:
+      _target_: models.model_defs.NNmodule
+      config:
+        model::type: CNN3
+        model::channels_in: 3
+        model::o_dim: 10
+        model::nlin: "tanh"
+        model::dropout: 0.0
+        model::init_type: "kaiming_uniform"
+        model::use_bias: true
+        model::num_classes: 10
+        optim::optimizer: "adam"
+        optim::lr: 0.0001
+        optim::wd: 0.001
+    train_layers: "all"
+
+  - dataset: kmnist
+    model:
+      _target_: models.model_defs.NNmodule
+      config:
+        model::type: CNN3
+        model::channels_in: 1
+        model::o_dim: 4
+        model::nlin: "tanh"
+        model::dropout: 0.0
+        model::init_type: "kaiming_uniform"
+        model::use_bias: true
+        model::num_classes: 10
+        optim::optimizer: "adam"
+        optim::lr: 0.0003
+        optim::wd: 0.000
+    train_layers: "all"
+
+
+
+
+# parameter datamodule
+param:
+  _target_: core.data.parameters_mr.PDataModelRetrieval
+  # _target_: core.data.parameters.PDataMMFM
+  cfg:
+    load_pretrained_model: true
+    corruption: false
+    compute_coupled_trajectory: false
+    w_augmentations: none
+    augment: false
+    init_type: kaiming_uniform
+    dataset_root: "${dir_prefix}/data/"
+    data_dir: "param_data_mmfm"
+    pdata_paths:
+      [
+        "${dir_prefix}/${task.param.cfg.data_dir}/cnn3/mnist/data.pt",
+        "${dir_prefix}/${task.param.cfg.data_dir}/cnn3/fmnist/data.pt",
+        "${dir_prefix}/${task.param.cfg.data_dir}/cnn3/cifar10/data.pt",
+        "${dir_prefix}/${task.param.cfg.data_dir}/cnn3/stl10/data.pt"
+      ]
+    mfm_data_paths:
+      [
+        "${dir_prefix}/${task.param.cfg.data_dir}/cnn3/mnist/mfm_data.pt",
+        "${dir_prefix}/${task.param.cfg.data_dir}/cnn3/fmnist/mfm_data.pt",
+        "${dir_prefix}/${task.param.cfg.data_dir}/cnn3/cifar10/mfm_data.pt",
+        "${dir_prefix}/${task.param.cfg.data_dir}/cnn3/stl10/mfm_data.pt"
+      ]
+    image_datasets: ["mnist", "fashionmnist", "cifar10", "stl"]
+    # image_datasets: ["mnist", "usps"]
+    dataset_type: "Seed"
+    model_size: "small"
+    epoch_list: [46, 47, 48, 49, 50]
+    max_len: 11200
+    batch_size: 32 # batch size for training parameter generation model, each datapoint is a set of parameters
+    val_batch_size: 8
+    way: 10
+    shot: 3
+    query_shot: 1
+    model_nums: [100, 100, 100, 100]
+
+    # MFM data settings
+    num_metric_savepoints: 3
+    num_metric_savepoints_per_epoch: 70
+    num_random_sample: 0
+    gamma: 1e-3
+
+    # topks: [10, 10]
+    split_ratio: [0.8, 0.1, 0.1]
+    # split_ratio: [0, 0, 1.0] # for testing
+    cache_dir: "${dir_prefix}/model_retrieval/dataset"
+    cache_file: "model_retrieval_4datasets_CLIP_test.pth"
+    num_workers: 8
+    fe_type: "timm:vit_base_patch16_clip_224.openai:768"
+    caml:
+      fe_type: "timm:vit_base_patch16_clip_224.openai:768"
+      dropout: 0.0
+      encode_type: "after_sequence_model"
+      fe_dtype: "bfloat16"
+      num_classes: 10 
+      combine_method: "pma"
+      emb_dim: 1024 # embedding dimension for one image
+    models: ${task.models}

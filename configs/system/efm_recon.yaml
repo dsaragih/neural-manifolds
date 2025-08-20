@@ -1,0 +1,179 @@
+name: efm_recon
+
+# name_run: efm_recon-${task.data.base_dataset}-mode-${system.model.arch.model.mode}-n_channels-${system.model.arch.model.hidden_chan}-seed-${seed}-lr-${system.train.optimizer.lr}-init_type-${system.model.arch.model.init_type}
+name_run: efm_recon-hnps
+
+
+model:
+  arch:
+    _target_: core.module.wrapper.ema.EMA
+    decay: 0.99
+    model:
+      # _target_: core.module.modules.stylize_models.TransferTimeNet
+      # hidden_chan: 256
+      # hidden_layers: 3
+      # out_scale: 0.1
+      # lnorm: false
+      # dropout: 0
+      # mode: HNPS
+      # init_type: xavier_normal #xavier_normal pytorch_default
+      # special: True
+      # hidden_channels: 32
+
+      # pos_enc_cls: 
+      #   _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+      #   _partial_: true
+
+      # inp_enc_cls:
+      #   _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
+      #   _partial_: true
+      #   mapping_size: 128
+      #   scale: 3
+      # _target_: core.module.modules.stylize_models.TransferUNet
+      # in_channel: 1
+      # _target_: core.module.modules.hdiff_transformer.HyperDiff_Transformer
+      # n_embd: 256
+      # n_layer: 8
+      # n_head: 8
+      # scalar_output: false
+      # split_policy: layer_by_layer
+      # use_global_residual: False
+      # condition: true
+      # encoder_cfg:
+      #   input_channels: 1
+      #   input_height: 28
+      #   input_width: 28
+
+      # _target_: core.module.modules.monomial_encoder.TimedAutoEncoder
+      # num_blocks: 6
+      # spatial: false
+      # enc_scale: 3
+      # enc_map_size: 128
+
+      # dec_hidden_size: 256
+      # dec_hidden_layers: 1
+
+      # num_heads: 4
+      # ff_factor: 2
+      # dropout: 0
+
+      # pool_cls:
+      #   _target_: core.module.modules.monomial_nfn.PerceiverPooling
+      #   _partial_: true
+      #   n_latent: 16
+      #   latent_dim: 256
+      #   reduce: true
+      #   attn_dropout: 0
+      #   ff_dropout: 0
+      #   self_per_cross_attn: 0
+      _target_: core.module.modules.monomial_nfn.InvariantResTimeNFN
+      hchannels: [256,256,256,256,256,256]
+      normalize: false
+      lnorm: simple
+      append_stats: false
+      append_hypernet: true
+
+      mode: HNPSSiren
+
+      pos_enc_cls: 
+        _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+        _partial_: true
+
+      inp_enc_cls: 
+        _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
+        _partial_: true
+        mapping_size: 128
+        scale: 3
+
+      head_cls:
+        _target_: core.module.modules.monomial_nfn.PerceiverPooling
+        _partial_: true
+        n_latent: 16
+        latent_dim: 256
+        reduce: true
+        attn_dropout: 0
+        ff_dropout: 0
+        self_per_cross_attn: 0
+      #   _target_: core.module.modules.monomial_nfn.MlpHead
+      #   _partial_: true
+      #   sigmoid: false
+      #   num_out: 256
+      #   lnorm: false
+      #   pool_mode: "HNPS_param_mul_L2"
+      #   h_size: 500
+      #   dropout: 0.0
+      #   output_scale: 1.0
+        
+
+time_cutoff: 1.0
+epsilon_max: 0.01
+n_gibbs: 200
+lambda_cd: 1e-3
+dt_gibbs: 0.01
+cd_neg_clamp: 0.02
+split_negative: True
+same_temperature_scheduler: True
+cd_trim_fraction: 0.1
+
+grad_clip: 100.0
+sigma: 1e-3
+sample_dt: 0.01
+save_every_dt: 0.1
+sample_time: 3.0
+num_grad_evals: 100
+parameterization: x1
+time_density:
+  _target_: core.utils.utils.get_power_density
+  alpha: 1.0
+
+train:
+  optimizer:
+    _target_: torch.optim.AdamW
+    lr: 1e-3
+    weight_decay: 1e-2
+
+  lr_scheduler:
+    _target_: core.utils.utils.get_cosine_schedule_with_warmup
+    num_warmup_steps: 5000
+    num_training_steps: ${system.train.trainer.max_steps}
+
+  fid_eval: true
+
+  trainer:
+    _target_: pytorch_lightning.Trainer
+    _convert_: all
+    max_steps: 50000
+    devices:
+      - ${device.id}
+    accelerator: 'gpu'
+
+    # allows enable grad in validation step
+    inference_mode: false
+
+    log_every_n_steps: 10
+    check_val_every_n_epoch: 2
+
+    callbacks:
+      - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+        dirpath: ${output_dir}/checkpoints
+        monitor: 'val/img_loss'
+        mode: 'min'
+        save_top_k: 1
+        filename: 'best'
+        save_last: true
+
+      - _target_: pytorch_lightning.callbacks.TQDMProgressBar
+        refresh_rate: 1
+
+      - _target_: pytorch_lightning.callbacks.LearningRateMonitor
+        logging_interval: 'step'
+
+    logger:
+      _target_: pytorch_lightning.loggers.WandbLogger
+      project: efm_recon
+      name: ${system.name_run}
+      config:
+        siren_path: ${task.data.dataset.siren_path}
+        max_steps: ${system.train.trainer.max_steps}
+        seed: ${seed}
+        output_dir: ${output_dir}

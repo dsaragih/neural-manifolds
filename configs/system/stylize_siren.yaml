@@ -1,0 +1,73 @@
+name: stylize_siren
+
+name_run: stylize_siren-${task.data.dataset}-mode-${system.model.mode}-n_channels-${system.model.hidden_chan}-n_layers-${system.model.hidden_layers}-seed-${seed}-lr-${system.train.optimizer.lr}-init_type-${system.model.init_type}
+
+
+model:
+  _target_: core.module.modules.stylize_models.TransferNet
+  inp_enc_cls:
+    _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
+    _partial_: true
+    mapping_size: 128
+    scale: 3
+  pos_enc_cls:
+    _target_: core.module.modules.nfn_layers.IOSinusoidalEncoding
+    _partial_: true
+    max_freq: 3
+    num_bands: 3
+    enc_layers: false
+
+  hidden_chan: 128
+  hidden_layers: 3
+  out_scale: 0.01
+  lnorm: false
+  dropout: 0
+  mode: NP
+  init_type: xavier_normal
+  special: True
+  hidden_channels: 16
+
+train:
+  optimizer:
+    _target_: torch.optim.AdamW
+    lr: 0.001
+
+  scheduler:
+    _target_: core.module.trainer.lr_scheduler.get_linear_warmup
+    warmup_steps: 1000
+
+  trainer:
+    _target_: pytorch_lightning.Trainer
+    _convert_: all
+    max_steps: 50000
+    devices:
+      - ${device.id}
+    accelerator: 'gpu'
+
+    log_every_n_steps: 10
+    val_check_interval: 700 # 1000
+
+    callbacks:
+      - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+        dirpath: ${output_dir}/checkpoints
+        monitor: 'recon_loss/val'
+        mode: 'min'
+        save_top_k: 1
+        filename: 'best'
+        save_last: true
+
+      - _target_: pytorch_lightning.callbacks.TQDMProgressBar
+        refresh_rate: 1
+
+      - _target_: pytorch_lightning.callbacks.LearningRateMonitor
+        logging_interval: 'step'
+
+    logger:
+      _target_: pytorch_lightning.loggers.WandbLogger
+      project: stylize_siren
+      name: ${system.name_run}
+      config:
+        siren_path: ${task.data.siren_path}
+        max_steps: ${system.train.trainer.max_steps}
+        seed: ${seed}
+        output_dir: ${output_dir}

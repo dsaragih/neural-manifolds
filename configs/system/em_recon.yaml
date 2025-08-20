@@ -1,0 +1,180 @@
+name: em_recon
+
+# name_run: em_recon-${task.data.base_dataset}-mode-${system.model.arch.model.mode}-n_channels-${system.model.arch.model.hchannels}-seed-${seed}-lr-${system.train.optimizer.lr}-init_type-${system.model.arch.model.init_type}
+# name_run: em_recon-unet
+name_run: em_recon-nft
+
+model:
+  arch:
+    _target_: core.module.wrapper.ema.EMA
+    decay: 0.99
+    model:
+      # _target_: core.module.modules.monomial_nfn.InvariantNFNTime_HNPS
+      # hchannels: [64,64,64]
+      # normalize: false
+      # lnorm: null
+      # append_stats: false
+      # init_type: "xavier_normal" #kaiming_normal , pytorch_default , xavier_normal , xavier_uniform
+      # model_type: "S_sin_abs"
+      # concat: True
+
+      # mode: HNPS
+      # hnps_dim: 256
+
+      # pos_enc_cls: null
+      #   # _target_: core.module.modules.nfn_layers.IOSinusoidalEncoding
+      #   # _partial_: true
+      #   # max_freq: 3
+      #   # num_bands: 3
+      #   # enc_layers: false
+
+      # inp_enc_cls: null
+      #   # _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
+      #   # _partial_: true
+      #   # mapping_size: 128
+      #   # scale: 0.1
+
+      # head_cls:
+      #   _target_: core.module.modules.monomial_nfn.MlpHead
+      #   _partial_: true
+      #   sigmoid: false
+      #   num_out: 1
+      #   lnorm: false
+      #   pool_mode: "HNPS_param_mul_L2"
+      #   h_size: 200
+      #   dropout: 0.0
+      #   output_scale: 1.0
+
+      # feature_dropout: 0.0
+      # learned_scale: false
+
+      # _target_: core.module.modules.stylize_models.TransferUNetPotential
+      # in_channel: 1
+      # fold_rate: 3
+
+      _target_: core.module.modules.monomial_nfn.InvariantResTimeNFN
+      hchannels: [256,256,256]
+      normalize: false
+      lnorm: null
+      append_stats: false
+
+      mode: HNPSSiren
+
+      pos_enc_cls: 
+        _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+        _partial_: true
+
+      inp_enc_cls: 
+        _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
+        _partial_: true
+        mapping_size: 128
+        scale: 0.3
+
+      head_cls:
+        _target_: core.module.modules.monomial_nfn.MlpHead
+        _partial_: true
+        sigmoid: false
+        num_out: 1
+        lnorm: false
+        pool_mode: "HNPS_param_mul_L2"
+        h_size: 512
+        dropout: 0.0
+        output_scale: 1.0
+
+      # _target_: core.module.modules.monomial_nfn.InvariantTimeNFT
+      # num_blocks: 3
+      # pos_enc_cls: 
+      #   _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+      #   _partial_: true
+        
+      # inp_enc_cls: 
+      #   _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
+      #   _partial_: true
+      #   mapping_size: 64
+      #   scale: 3
+
+      # head_cls:
+      #   _target_: core.module.modules.monomial_nfn.PerceiverPooling
+      #   _partial_: true
+      #   n_latent: 16
+      #   latent_dim: 1
+      #   reduce: true
+      #   attn_dropout: 0
+      #   ff_dropout: 0
+      #   self_per_cross_attn: 0
+      #   init_scale: 1.0
+      #   symmetric_reshape: true
+
+      # num_heads: 4
+      # ff_factor: 2
+      # dropout: 0
+      # share_projections: false
+
+
+time_cutoff: 1.0
+epsilon_max: 0.01
+n_gibbs: 200
+lambda_cd: 1e-3 # this should "cancel" the output scale in model
+dt_gibbs: 0.01
+cd_neg_clamp: 0.02
+split_negative: True
+same_temperature_scheduler: True
+cd_trim_fraction: 0.1
+
+grad_clip: 1.0
+sigma: 1e-3
+sample_dt: 0.01
+save_every_dt: 0.1
+sample_time: 3.0
+
+train:
+  optimizer:
+    _target_: torch.optim.AdamW
+    lr: 1e-3
+    weight_decay: 2e-6
+
+  lr_scheduler:
+    _target_: core.utils.utils.get_cosine_schedule_with_warmup
+    num_warmup_steps: 0
+    num_training_steps: ${system.train.trainer.max_steps}
+
+  fid_eval: true
+
+  trainer:
+    _target_: pytorch_lightning.Trainer
+    _convert_: all
+    max_steps: 50000
+    devices:
+      - ${device.id}
+    accelerator: 'gpu'
+
+    # allows enable grad in validation step
+    inference_mode: false
+
+    log_every_n_steps: 10
+    check_val_every_n_epoch: 2
+
+    callbacks:
+      - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+        dirpath: ${output_dir}/checkpoints
+        monitor: 'FID/val'
+        mode: 'min'
+        save_top_k: 1
+        filename: 'best'
+        save_last: false
+
+      - _target_: pytorch_lightning.callbacks.TQDMProgressBar
+        refresh_rate: 1
+
+      - _target_: pytorch_lightning.callbacks.LearningRateMonitor
+        logging_interval: 'step'
+
+    logger:
+      _target_: pytorch_lightning.loggers.WandbLogger
+      project: em_recon
+      name: ${system.name_run}
+      config:
+        siren_path: ${task.data.dataset.siren_path}
+        max_steps: ${system.train.trainer.max_steps}
+        seed: ${seed}
+        output_dir: ${output_dir}
