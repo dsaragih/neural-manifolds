@@ -1,0 +1,218 @@
+name: ae_jko_mr
+
+use_ae: true
+use_pretrained_ae: false
+pretrained_ae_model_path:
+use_pretrained_potential: false
+pretrained_potential_path:
+use_pretrained_pma_decoder: false
+pretrained_pma_decoder_path:
+
+dataset_encoder_model:
+  _target_: core.module.modules.CAML_encoder.CAMLEmbedding
+  fe_type: timm:vit_base_patch16_clip_224.openai:768
+  dropout: 0.1
+  encode_type: after_sequence_model
+  num_classes: 5
+  combine_method: pma
+  encoder_size: tiny
+  way: 5
+  shot: 5
+  query_shot: 15
+  emb_dim: 1024
+  hidden_dim: 1024
+  only_train_combining_layers: True # Only train the combining layers of the dataset encoder
+  # use_lora: True
+  # lora_config:
+  #   r: 4
+  #   lora_alpha: 8
+  #   enable_lora: ["q", "v", "k", "o"]
+
+
+ae_model:
+  _target_: core.module.modules.encoder_D2N.AutoencoderKL
+  in_dim: 11200
+  embed_dim: 16
+  input_noise_factor: 0.001
+  latent_noise_factor: 0.01
+  loss_fn:
+    _target_: core.module.modules.encoder_D2N.VAE_Loss
+    kl_weight: 1.0e-4
+  enc_dec_config:
+    double_z: true
+    z_channels: 16
+    resolution: 64
+    in_channels: 1
+    my_channels: 1
+    out_ch: 1
+    ch: 128
+    ch_mult:
+      - 1
+      - 1
+      - 2
+      - 2
+    num_res_blocks: 2
+    attn_resolutions:
+      - 2
+      - 4
+    dropout: 0.0
+    fdim: 4096
+
+# Configuration for training the CFM model
+add_contrastive_loss: False # Add contrastive loss as regularization to the dataset encoder
+l2_reg_coefficient: 0 # Coefficient of the L2 norm of the dataset embeddings as regularization to the dataset encoder
+freeze_dataset_encoder: False # Freeze the dataset encoder model during CFM training (dataset embeddings will be cached if this is True)
+use_dataset_embedding_projection: True # Use the dataset embedding projection layer to project the dataset embeddings into the same space as the input data
+freeze_dataset_embedding_projection: False # Freeze the dataset embedding projection layer during CFM training (dataset embeddings will be cached if this is True)
+freeze_cfm: False
+conditioning_key: "concat" # Define how to feed conditioning information into the input data of the UNet model
+dataset_latent_noise_factor: 0.001 # Noise factor for the dataset embeddings (used to add noise to the dataset embeddings during training)
+# model:
+#   arch:
+#     _target_: core.module.modules.unet_D2N.UNetPotentialModel
+#     in_channels: 32 # concatenated with dataset embedding # 32
+#     dims: 2
+#     use_fp16: false
+#     out_channels: 16 # 1D output # 16
+#     model_channels: 256
+#     attention_resolutions:
+#       - 4
+#       - 8
+#     num_res_blocks: 2
+#     channel_mult:
+#       - 1
+#       - 1
+#       - 2
+#     num_heads: 2
+#     use_scale_shift_norm: true
+#     resblock_updown: true
+#     use_spatial_transformer: false
+#     use_conditioning: false # Turned off since we changed the implementation to combine the conditioning information with the input data
+#     context_dim: 512
+
+model:
+  arch:
+    _target_: core.module.wrapper.ema.EMA
+    model:
+      _target_: core.module.modules.unet_potential.AE_CNN_bottleneck_potential_new
+      in_channel: 1
+      in_dim: 11968 #256 #804 # 12
+      fold_rate: 4
+      # num_layers: 4
+      # base_channels: 64
+      # sin_time_emb: false
+
+dt: 0.1
+sigma: 1e-3
+do_warmup: false
+sample_from: kaiming
+num_timesteps: 60
+beta_schedule:
+  start: 0.0001
+  end: 0.02
+  schedule: linear
+  n_timestep: 1000
+
+metrics:
+  w_one_ahead: true
+  w_cumulative: true
+  print_reference: false
+
+model_mean_type: eps
+model_var_type: fixedlarge
+loss_type: mse
+interpolation: none
+
+
+train:
+  # dataset_encoder_training_start_epoch: 180
+  ae_epochs: 500
+  combine_only: true
+  consistency_train_every_n_epochs: 8
+  optimizer:
+    _target_: torch.optim.AdamW
+    lr: 1e-3
+    weight_decay: 2.0e-06
+  ae_optimizer:
+    _target_: torch.optim.AdamW
+    lr: 0.0001
+    weight_decay: 2.0e-06
+  # dataset_encoder_optimizer:
+  #   _target_: torch.optim.AdamW
+  #   lr: 1.0e-05
+  #   weight_decay: 0.001
+  # dataset_encoder_lr_scheduler:
+  #   warmup_start_epoch: 0
+  #   num_warmup_epochs: 5
+  #   max_epochs: 100
+  cfm_lr_scheduler:
+    type: cosine_schedule_with_warmup
+    config:
+      warmup_start_epoch: 0
+      num_warmup_epochs: 0
+      num_cycles: 0.5
+      max_epochs: 1000
+      min_lr: 1e-7
+    # type: reduce_lr_on_plateau
+    # config:
+    #   factor: 0.5
+    #   patience: 2
+    #   min_lr: 1.0e-06
+    # type: multi_step
+    # config:
+    #   milestones: [100, 250, 400, 500, 700, 725, 750, 775, 800]
+    #   gamma: 0.5
+
+  temperature: 1.0
+
+  grad_clip_norm: 1.0
+  use_mean: false
+
+  trainer:
+    _target_: pytorch_lightning.Trainer
+    _convert_: all
+    max_epochs: 1500
+
+    check_val_every_n_epoch: 50 # 10000 # 100 # 200 # 25
+    # val_check_interval : 3000 # 1000 # 50 # 3000
+    log_every_n_steps: 1
+    limit_val_batches: 1
+    limit_test_batches: 3
+    reload_dataloaders_every_n_epochs: 5 # ${system.train.ae_epochs} # 1000
+    inference_mode: False
+    devices:
+      - ${device.id}
+    accelerator: 'gpu'
+    precision: 'bf16-mixed'
+
+    enable_model_summary: false
+    # callbacks:
+    #   - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+    #     save_last: true
+    #     dirpath: ${output_dir}/${system.name}/${version}
+    #     filename: last
+      # - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+      #   monitor: mean_g_acc
+      #   mode: max
+      #   save_top_k: 2
+      #   save_last: true
+      #   dirpath: ${output_dir}/${system.name}/${version}
+      #   filename: jko-{epoch}-{mean_g_acc:.4f}
+    #   # - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+    #   #   monitor: dataset_encoder_val_loss
+    #   #   mode: min
+    #   #   save_top_k: 4
+    #   #   save_last: true
+    #   #   filename: dataset_encoder-{epoch}-{dataset_encoder_val_loss:.4f}
+    #   - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+    #     filename: ae-{epoch}-{average_ae_acc:.4f}
+    #     monitor: average_ae_acc
+    #     mode: max
+    #     save_top_k: 2
+    #     save_last: false
+    #     verbose: true
+    logger:
+      _target_: pytorch_lightning.loggers.TensorBoardLogger
+      save_dir: ${output_dir}/${system.name}/${version}
+      name: .
+      version: .

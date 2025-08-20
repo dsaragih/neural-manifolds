@@ -1,0 +1,131 @@
+name: efm_class
+
+# name_run: efm_class-${task.data.base_dataset}-mode-${system.model.arch.model.mode}-n_channels-${system.model.arch.model.hidden_chan}-seed-${seed}-lr-${system.train.optimizer.lr}-init_type-${system.model.arch.model.init_type}
+name_run: efm_class-hnps
+
+
+model:
+  arch:
+    _target_: core.module.wrapper.ema.EMA
+    decay: 0.99
+    model:
+      # _target_: core.module.modules.stylize_models.TransferUNet
+      # in_channel: 1
+      # symmetric_reshape: false
+      _target_: core.module.modules.monomial_nfn.InvariantResTimeNFN
+      hchannels: [32,32,32,32,32,32]
+      normalize: false
+      lnorm: null
+      append_stats: false
+      append_last: true
+
+      mode: HNPS
+
+      pos_enc_cls: 
+        _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+        _partial_: true
+
+      inp_enc_cls: 
+        _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
+        _partial_: true
+        mapping_size: 16
+        scale: 3
+
+      hypernet:
+        _target_: core.module.modules.monomial_nfn.HyperNetwork
+        _partial_: true
+        hidden_size: 256
+        hidden_layers: 1
+      # head_cls:
+      #   _target_: core.module.modules.monomial_nfn.MlpHead
+      #   _partial_: true
+      #   sigmoid: false
+      #   num_out: 1024
+      #   lnorm: false
+      #   pool_mode: "HNPS_param_mul_L2"
+      #   h_size: 2048
+      #   dropout: 0.0
+      #   output_scale: 1.0
+        # _target_: core.module.modules.monomial_nfn.PerceiverPooling
+        # _partial_: true
+        # n_latent: 4
+        # latent_dim: 32
+        # reduce: true
+        # attn_dropout: 0
+        # ff_dropout: 0
+        # self_per_cross_attn: 0
+        # symmetric_reshape: false
+
+time_cutoff: 1.0
+epsilon_max: 0.01
+n_gibbs: 200
+lambda_cd: 1e-3
+dt_gibbs: 0.01
+cd_neg_clamp: 0.02
+split_negative: True
+same_temperature_scheduler: True
+cd_trim_fraction: 0.1
+
+grad_clip: 100.0
+sigma: 1e-3
+sample_dt: 0.01
+save_every_dt: 0.1
+sample_time: 3.0
+num_grad_evals: 100
+parameterization: x1
+time_density:
+  _target_: core.utils.utils.get_power_density
+  alpha: 1.0
+
+train:
+  optimizer:
+    _target_: torch.optim.AdamW
+    lr: 1e-3
+    weight_decay: 1e-2
+
+  # lr_scheduler:
+  #   _target_: core.utils.utils.get_cosine_schedule_with_warmup
+  #   num_warmup_steps: 0
+  #   num_training_steps: ${system.train.trainer.max_steps}
+  lr_scheduler:
+    _target_: torch.optim.lr_scheduler.MultiStepLR
+    milestones: [50, 100, 150, 200, 300, 400, 500]
+    gamma: 0.5
+
+  trainer:
+    _target_: pytorch_lightning.Trainer
+    _convert_: all
+    max_steps: 50000
+    devices:
+      - ${device.id}
+    accelerator: 'gpu'
+
+    # allows enable grad in validation step
+    inference_mode: false
+
+    log_every_n_steps: 10
+    check_val_every_n_epoch: 2
+
+    callbacks:
+      - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+        dirpath: ${output_dir}/checkpoints
+        monitor: 'val/img_loss'
+        mode: 'min'
+        save_top_k: 0
+        filename: 'best'
+        save_last: true
+
+      - _target_: pytorch_lightning.callbacks.TQDMProgressBar
+        refresh_rate: 1
+
+      - _target_: pytorch_lightning.callbacks.LearningRateMonitor
+        logging_interval: 'step'
+
+    logger:
+      _target_: pytorch_lightning.loggers.WandbLogger
+      project: efm_class
+      name: ${system.name_run}
+      config:
+        max_steps: ${system.train.trainer.max_steps}
+        seed: ${seed}
+        output_dir: ${output_dir}

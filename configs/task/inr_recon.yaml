@@ -1,0 +1,17 @@
+name: inr_recon
+
+data:
+  base_dataset: mnist
+  extra_aug: 5
+  dataset:
+    _target_: core.data.nfn_datasets.SirenSirenAndOriginalDataset
+    siren_path: ${dir_prefix}/data/siren_mnist_wts
+    siren_prefix: randinit_smaller
+    split_points: [45000, 50000]
+    
+  split_ratios: [0.75, 0.1, 0.15]
+  style: dilate
+  batch_size: 32
+  val_batch_size: 8
+  test_batch_size: 32
+  num_workers: 8

@@ -1,0 +1,1 @@
+python task_training.py task=mnist_mmfm_cnn3 task.save_root=param_data_no_pool/cnn3 task.quick_save=false task.num_metric_savepoints=50 task.num_metric_savepoints_per_epoch=50

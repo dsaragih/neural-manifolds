@@ -1,0 +1,121 @@
+name: classification
+
+save_root: param_data_mmfm/cnn3
+
+data:
+  # data_root: /home/ubuntu/Virginia/flow-to-learn/data/cifar10
+  data_root: ${dir_prefix}/data/cifar-10-1
+  dataset: cifar10.1
+  n_Q_samples: 50
+  batch_size: 128
+  seed: ${seed}
+  num_workers: 1
+  model: cnn3
+
+# CNN dataset loading parameters.
+data_format: mmfm # mfm or graph_mfm
+normalize: False
+dataset_dir: Scratch/daniel
+splits_path: cnn_park_splits.json
+statistics_path: null
+input_channels: 3
+num_classes: 10
+layer_layout: null
+img_shape: [32, 32]
+_max_kernel_height: 7
+_max_kernel_width: 7
+max_kernel_size:
+- ${task._max_kernel_height}
+- ${task._max_kernel_width}
+linear_as_conv: false
+flattening_method: repeat_nodes  # repeat_nodes or extra_layer
+max_spatial_resolution: 49  # 7x7 feature map size # has to be max_height * max_width
+max_num_hidden_layers: 5
+inr_model: null
+
+stats:
+  weights_mean: null
+  weights_std: null
+  biases_mean: null
+  biases_std: null
+# model for data
+# model:
+#   # _target_: models.vgg.VGG
+#   _target_: models.resnet.ResNet18
+#   # _target_: models.convnet3.ConvNet3_cifar10
+#   num_classes: 10
+model:
+  _target_: models.model_defs.NNmodule
+  config:
+    model::type: CNN3
+    model::channels_in: 3
+    model::o_dim: 10
+    model::nlin: "tanh"
+    model::dropout: 0.0
+    model::init_type: "kaiming_uniform"
+    model::use_bias: true
+    model::num_classes: 10
+    optim::optimizer: "adam"
+    optim::lr: 0.0003
+    optim::wd: 0.000
+  cuda: true
+
+
+create_from_timm: False
+
+# optimizer for training task model
+optimizer:
+  _target_: torch.optim.SGD
+  lr: 0.1
+  momentum: 0.9
+  weight_decay: 0.0005
+
+finetune_optimizer:
+  _target_: torch.optim.AdamW
+  lr: 1e-3
+  weight_decay: 5e-4
+
+# lr scheduler for training task optimizer
+lr_scheduler:
+  _target_: torch.optim.lr_scheduler.MultiStepLR
+  milestones: [30, 60, 90, 100]
+  gamma: 0.2
+  # save_learning_rate: 0.05
+
+save_intermediate_weights: True
+quick_save: True
+num_metric_savepoints: 4
+num_metric_savepoints_per_epoch: 50
+
+epoch: 100
+save_num_model: 200
+# train_layer: ['layer4.1.bn1.weight', 'layer4.1.bn1.bias', 'layer4.1.bn2.bias', 'layer4.1.bn2.weight']
+# train_layer: ['features.conv1.weight',features.conv1.bias', 'features.bn1.weight', features.bn1.bias]
+train_layer: all
+
+# parameter data root
+param:
+  data_root: ${dir_prefix}/param_data_mmfm/cnn3/cifar10/data.pt
+  mfm_data_root: ${dir_prefix}/param_data_mmfm/cnn3/cifar10/mfm_data.pt
+  # data_root: /home/ubuntu/Virginia/flow-to-learn/param_data_vgg/cifar10/data.pt
+  k: 64
+  num_rand_sample: 0
+  use_dense_weights: True
+  num_workers: 4
+  channels_in: 3
+
+graph_param:
+  data_root: ${task.param.data_root}
+  mfm_data_root: ${task.param.mfm_data_root}
+  k: ${task.param.k}
+  num_workers: ${task.param.num_workers}
+  normalize: ${task.normalize}
+  augmentation: False
+  max_kernel_size: ${task.max_kernel_size}
+  linear_as_conv: ${task.linear_as_conv}
+  flattening_method: ${task.flattening_method}
+  max_num_hidden_layers: ${task.max_num_hidden_layers}
+  data_format: ${task.data_format}
+  use_dense_weights: ${task.param.use_dense_weights}
+
+model_save_dir: ${dir_prefix}/outputs-mmfm-mini/cnn3/cifar10
