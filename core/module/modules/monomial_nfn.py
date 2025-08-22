@@ -15,6 +15,7 @@ from .nfn_layers import (
     HNPSTime_SirenLinear, HNPSTimeLinear, HNPTimeLinear,
     TimestepBlock,
     ResTimeBlock,
+    ResBlock,
     NPAttention
 )
 from .nfn_layers import (
@@ -71,6 +72,164 @@ POOL_DICT = {
     "HNPS_param_mul_L2": HNPSPool,
     "NormalizeHNPS": HNPSNormalize,
 }
+
+def append_model_type_layers(layers, model_type, network_spec, prev_channels, hnps_dim, time_embed_dim, init_type):
+    if model_type == "S_sin_abs":
+        layers.append(
+            HNPSTime_SirenLinear(
+            network_spec,
+            in_channels=prev_channels,
+            out_channels=hnps_dim, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(TupleOp(torch.sin))
+        layers.append(
+            HNPSTime_SirenLinear(
+            network_spec,
+            in_channels=hnps_dim,
+            out_channels=hnps_dim, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(TupleOp(torch.sin))
+        layers.append(
+            HNPSTime_SirenLinear(
+            network_spec,
+            in_channels=hnps_dim,
+            out_channels=hnps_dim, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(TupleOp(torch.abs))
+        return hnps_dim
+    elif model_type == "S_abs":
+        layers.append(
+            HNPSTime_SirenLinear(
+            network_spec,
+            in_channels=prev_channels,
+            out_channels=hnps_dim, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(
+            HNPSTime_SirenLinear(
+            network_spec,
+            in_channels=hnps_dim,
+            out_channels=hnps_dim, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(
+            HNPSTime_SirenLinear(
+            network_spec,
+            in_channels=hnps_dim,
+            out_channels=1, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(TupleOp(torch.abs))
+        return 1
+    elif model_type == "S":
+        layers.append(
+            HNPSTime_SirenLinear(
+            network_spec,
+            in_channels=prev_channels,
+            out_channels=hnps_dim, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(
+            HNPSTime_SirenLinear(
+            network_spec,
+            in_channels=hnps_dim,
+            out_channels=hnps_dim, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(
+            HNPSTime_SirenLinear(
+            network_spec,
+            in_channels=hnps_dim,
+            out_channels=1, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        return 1
+    elif model_type == "S_abs_gen":
+        layers.append(
+            HNPSTimeLinear(
+            network_spec,
+            in_channels=prev_channels,
+            out_channels=10, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(
+            HNPSTimeLinear(
+            network_spec, in_channels=10, out_channels=10,  emb_channels=time_embed_dim,init_type=init_type
+            )
+        )
+        layers.append(TupleOp(torch.abs))
+        return 10
+    elif model_type == "S_sin_abs_gen":
+        layers.append(
+            HNPSTimeLinear(
+            network_spec,
+            in_channels=prev_channels,
+            out_channels=10, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(TupleOp(torch.sin))
+        layers.append(
+            HNPSTimeLinear(
+            network_spec, in_channels=10, out_channels=10, emb_channels=time_embed_dim, init_type=init_type
+            )
+        )
+        layers.append(TupleOp(torch.abs))
+        return 10
+    elif model_type == "S_tanh_abs_gen":
+        layers.append(
+            HNPSTimeLinear(
+            network_spec,
+            in_channels=prev_channels,
+            out_channels=hnps_dim, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(TupleOp(torch.tanh))
+        layers.append(
+            HNPSTimeLinear(
+            network_spec, in_channels=hnps_dim, out_channels=hnps_dim, emb_channels=time_embed_dim, init_type=init_type
+            )
+        )
+        layers.append(TupleOp(torch.tanh))
+        layers.append(
+            HNPSTimeLinear(
+            network_spec, in_channels=hnps_dim, out_channels=1, emb_channels=time_embed_dim, init_type=init_type
+            )
+        )
+        layers.append(TupleOp(torch.abs))
+        return 1
+    elif model_type == "gen":
+        layers.append(
+            HNPSTimeLinear(
+            network_spec,
+            in_channels=prev_channels,
+            out_channels=hnps_dim, emb_channels=time_embed_dim,
+            init_type=init_type,
+            )
+        )
+        layers.append(
+            HNPSTimeLinear(
+            network_spec, in_channels=hnps_dim, out_channels=1, emb_channels=time_embed_dim,init_type=init_type
+            )
+        )
+        return 1
+    else:
+        return prev_channels
+    
 def hyper_weight_init(m, in_features_main_net):
     if hasattr(m, 'weight'):
         nn.init.kaiming_normal_(m.weight, a=0.0, nonlinearity='relu', mode='fan_in')
@@ -610,145 +769,9 @@ class InvariantNFNTime_HNPS(NormalizingModule):
             nn.Linear(time_embed_dim, time_embed_dim),
         )
 
-        if model_type == "S_sin_abs":
-            layers.append(
-                HNPSTime_SirenLinear(
-                    network_spec,
-                    in_channels=prev_channels,
-                    out_channels=hnps_dim, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(TupleOp(torch.sin))
-            layers.append(
-                HNPSTime_SirenLinear(
-                    network_spec,
-                    in_channels=hnps_dim,
-                    out_channels=hnps_dim, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(TupleOp(torch.sin))
-            layers.append(
-                HNPSTime_SirenLinear(
-                    network_spec,
-                    in_channels=hnps_dim,
-                    out_channels=hnps_dim, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(TupleOp(torch.abs))
-            prev_channels = hnps_dim
-        elif model_type == "S_abs":
-            layers.append(
-                HNPSTime_SirenLinear(
-                    network_spec,
-                    in_channels=prev_channels,
-                    out_channels=hnps_dim, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(
-                HNPSTime_SirenLinear(
-                    network_spec,
-                    in_channels=hnps_dim,
-                    out_channels=hnps_dim, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(
-                HNPSTime_SirenLinear(
-                    network_spec,
-                    in_channels=hnps_dim,
-                    out_channels=1, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(TupleOp(torch.abs))
-            prev_channels = 1
-        elif model_type == "S":
-            layers.append(
-                HNPSTime_SirenLinear(
-                    network_spec,
-                    in_channels=prev_channels,
-                    out_channels=hnps_dim, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(
-                HNPSTime_SirenLinear(
-                    network_spec,
-                    in_channels=hnps_dim,
-                    out_channels=hnps_dim, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(
-                HNPSTime_SirenLinear(
-                    network_spec,
-                    in_channels=hnps_dim,
-                    out_channels=1, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            prev_channels = 1
-        elif model_type == "S_abs_gen":
-            layers.append(
-                HNPSTimeLinear(
-                    network_spec,
-                    in_channels=prev_channels,
-                    out_channels=10, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(
-                HNPSTimeLinear(
-                    network_spec, in_channels=10, out_channels=10,  emb_channels=time_embed_dim,init_type=init_type
-                )
-            )
-            layers.append(TupleOp(torch.abs))
-            prev_channels = 10
-        elif model_type == "S_sin_abs_gen":
-            layers.append(
-                HNPSTimeLinear(
-                    network_spec,
-                    in_channels=prev_channels,
-                    out_channels=10, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(TupleOp(torch.sin))
-            layers.append(
-                HNPSTimeLinear(
-                    network_spec, in_channels=10, out_channels=10, emb_channels=time_embed_dim, init_type=init_type
-                )
-            )
-            layers.append(TupleOp(torch.abs))
-            prev_channels = 10
-        elif model_type == "S_tanh_abs_gen":
-            layers.append(
-                HNPSTimeLinear(
-                    network_spec,
-                    in_channels=prev_channels,
-                    out_channels=hnps_dim, emb_channels=time_embed_dim,
-                    init_type=init_type,
-                )
-            )
-            layers.append(TupleOp(torch.tanh))
-            layers.append(
-                HNPSTimeLinear(
-                    network_spec, in_channels=hnps_dim, out_channels=hnps_dim, emb_channels=time_embed_dim, init_type=init_type
-                )
-            )
-            layers.append(TupleOp(torch.tanh))
-            layers.append(
-                HNPSTimeLinear(
-                    network_spec, in_channels=hnps_dim, out_channels=hnps_dim, emb_channels=time_embed_dim, init_type=init_type
-                )
-            )
-
-            layers.append(TupleOp(torch.abs))
-            prev_channels = hnps_dim
+        prev_channels = append_model_type_layers(
+            layers, model_type, network_spec, prev_channels, hnps_dim, time_embed_dim, init_type
+        )
 
         if inp_enc_cls is not None:
             inp_enc = inp_enc_cls(network_spec, prev_channels)
@@ -804,8 +827,14 @@ class InvariantResTimeNFN(NormalizingModule):
     def __init__(
         self,
         network_spec: NetworkSpec,
-        hchannels,
+        num_channels,
+        num_layers,
         hypernet,
+        hn_input_emb=True,
+        layer_input_emb=True,
+        hnps_dim=16,
+        init_type="xavier_normal",
+        model_type="null",
         head_cls=None,
         mode="full",
         feature_dropout=0,
@@ -816,53 +845,111 @@ class InvariantResTimeNFN(NormalizingModule):
         lnorm=None,
         append_stats=False,
         append_last=True,
+        out_scale=0.1,
     ):
         super().__init__(normalize=normalize)
         self.stats = None
         if append_stats:
             self.stats = nn.Sequential(StatFeaturizer(), nn.Flatten(start_dim=-2))
+        mfn_layers = []
         layers = []
         prev_channels = 1
-        self.hchannels = hchannels
-        # Max hchannels
-        time_embed_dim = 4 * max(hchannels)
+        self.num_channels = num_channels
+        self.hn_input_emb = hn_input_emb
+        self.layer_input_emb = layer_input_emb
+        self.inp_enc = nn.Identity()
+        self.pos_enc = nn.Identity()
+
+        time_embed_dim = 4 * num_channels
         self.time_embed = nn.Sequential(
-            nn.Linear(hchannels[0], time_embed_dim),
+            nn.Linear(num_channels, time_embed_dim),
             nn.SiLU(),
             nn.Linear(time_embed_dim, time_embed_dim),
         )
+
+        prev_channels = append_model_type_layers(
+            mfn_layers, model_type, network_spec, prev_channels, hnps_dim, time_embed_dim, init_type
+        )
+        mfn_layers.append(nn.Identity())
+        self.mfn_layers = nn.Sequential(*mfn_layers)
+
         if inp_enc_cls is not None:
-            inp_enc = inp_enc_cls(network_spec, prev_channels)
-            layers.append(inp_enc)
-            prev_channels = inp_enc.out_channels
+            self.inp_enc = inp_enc_cls(network_spec, prev_channels)
+            prev_channels = self.inp_enc.out_channels
+
+        # assert pos_enc_cls present if mode=NP
+        if mode == "NP" and pos_enc_cls is None:
+            raise ValueError("pos_enc_cls must be provided if mode is NP")
         if pos_enc_cls:
-            pos_enc: LearnedPosEmbedding = pos_enc_cls(network_spec, prev_channels)
-            layers.append(pos_enc)
-        for num_channels in hchannels:
-            base_layer = TIMEMODE2LAYER[mode](
-                network_spec,
-                in_channels=prev_channels,
-                out_channels=num_channels,
-                emb_channels=time_embed_dim,
+            try:
+                self.pos_enc: IOSinusoidalEncoding = pos_enc_cls(network_spec)
+                prev_channels = self.pos_enc.num_out_chan(prev_channels)
+            except Exception:
+                self.pos_enc: LearnedPosEmbedding = pos_enc_cls(network_spec, prev_channels)
+
+        layer_dict = TIMEMODE2LAYER if self.layer_input_emb else MODE2LAYER
+        network_block = ResTimeBlock if self.layer_input_emb else ResBlock
+
+        if prev_channels != num_channels:
+            # Need to adapt the channel dimension before resnet blocks
+            layers.append(
+                    layer_dict[mode](
+                    network_spec,
+                    in_channels=prev_channels,
+                    out_channels=num_channels,
+                    emb_channels=time_embed_dim,
+                ) if self.layer_input_emb else
+                layer_dict[mode](
+                    network_spec,
+                    in_channels=prev_channels,
+                    out_channels=num_channels,
+                )
             )
-            
+            if lnorm is not None:
+                    layers.append(LN_DICT[lnorm](network_spec, num_channels))
+            layers.append(TupleOp(nn.ReLU()))
+            if feature_dropout > 0:
+                layers.append(ChannelDropout(feature_dropout))
+            prev_channels = num_channels
+
+        for _ in range(num_layers):
+            if self.layer_input_emb:
+                base_layer = layer_dict[mode](
+                    network_spec,
+                    in_channels=prev_channels,
+                    out_channels=num_channels,
+                    emb_channels=time_embed_dim,
+                )
+            else:
+                base_layer = layer_dict[mode](
+                    network_spec,
+                    in_channels=prev_channels,
+                    out_channels=num_channels,
+                )
+
             layernorm = LN_DICT[lnorm](network_spec, num_channels) if lnorm is not None else None
-            layers.append(ResTimeBlock(base_layer, TupleOp(nn.GELU()), feature_dropout, norm=layernorm))
+            layers.append(network_block(base_layer, TupleOp(nn.ReLU()), feature_dropout, norm=layernorm))
             prev_channels = num_channels
 
         if append_last:
             layers.append(
-                    TIMEMODE2LAYER[mode](
+                    layer_dict[mode](
                     network_spec,
                     in_channels=prev_channels,
                     out_channels=1,
                     emb_channels=time_embed_dim,
+                ) if self.layer_input_emb else
+                layer_dict[mode](
+                    network_spec,
+                    in_channels=prev_channels,
+                    out_channels=1,
                 )
             )
             prev_channels = 1
+        layers.append(LearnedScale(network_spec, out_scale) if out_scale > 0 else TupleOp(nn.Identity()))
 
         self.nfnet_features = nn.Sequential(*layers)
-        self.hypernet = hypernet(network_spec, time_embed_dim)
+        self.hypernet = hypernet(network_spec, time_embed_dim if hn_input_emb else 1)
 
         self.head = head_cls(network_spec, prev_channels, append_stats, special=special) if head_cls is not None else nn.Identity()
         for i, layer in enumerate(self.nfnet_features):
@@ -872,16 +959,28 @@ class InvariantResTimeNFN(NormalizingModule):
             else:
                 print(f"Layer {i}: {layer.__class__.__name__} has no parameters.")
         
+        # Total number of params
+        total_params = sum(p.numel() for p in self.parameters())
+        print(f"Total number of parameters: {total_params}")
 
     def forward(self, time, params):
-        emb = timestep_embedding(time, self.hchannels[0])
+        emb = timestep_embedding(time, self.num_channels)
         emb = self.time_embed(emb)
         x = self.preprocess(params)
+        hn_input = emb if self.hn_input_emb else time.unsqueeze(-1)
+        hn_output = self.hypernet(hn_input)
+        for layer in self.mfn_layers:
+            if isinstance(layer, TimestepBlock):
+                x = layer(x + hn_output, emb)
+            else:
+                x = layer(x + hn_output)
+
+        x = self.pos_enc(self.inp_enc(x))
         for layer in self.nfnet_features:
             if isinstance(layer, TimestepBlock):
-                x = layer(x + self.hypernet(emb), emb)
+                x = layer(x + hn_output, emb)
             else:
-                x = layer(x)
+                x = layer(x + hn_output)
         features = x
         if self.stats is not None:
             features = torch.cat([features, self.stats(params)], dim=-1)

@@ -88,7 +88,7 @@ train:
   cfm_lr_scheduler:
     _target_: torch.optim.lr_scheduler.MultiStepLR
     milestones: [100, 200, 300, 450, 600, 800]
-    gamma: 0.3
+    gamma: 0.5
 
 
   trainer:

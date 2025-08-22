@@ -180,6 +180,7 @@ class PData(DataBase):
             self.fix_model.requires_grad_(False)
             self.accuracy = 0.0
             self.train_layer = state["train_layer"]
+            print(f"Base model: {self.fix_model}\n")
 
 
     def get_train_layer(self):
@@ -343,7 +344,7 @@ class PDataMMFM(PData):
             # Assumes tensor of shape [B, dim]
             # Results in tensor of shape [B * (augment_batches +1), dim]
             bs = self.pdata.shape[0]
-            self.pdata = self.augment_batch(self.pdata)
+            self.pdata = torch.cat([self.pdata, self.augment_batch(self.pdata)], dim=0)
             ### Check symmetry
             sd = partial_reverse_tomodel(
                 self.pdata[0],
@@ -357,10 +358,15 @@ class PDataMMFM(PData):
                 self.train_layer,
                 copy_model=True
             ).state_dict()
-            check = check_perm_scale_symmetry(self.fix_model, sd, permuted_sd)
+            check, (out1, out2) = check_perm_scale_symmetry(self.fix_model, sd, permuted_sd)
             print(f"Permutation scale symmetry check: {check}")
+            # Repeat dim 1 of gen_total
+            new_gen_total = gen_total.repeat(1, self.augment_batches + 1, 1)
             for i, savepoints in enumerate(gen_total):
-                gen_total[i] = self.augment_batch(savepoints)
+                new_gen_total[i] = torch.cat([savepoints, self.augment_batch(savepoints)], dim=0)
+            gen_total = new_gen_total
+            timestamps_total = timestamps_total.repeat(1, self.augment_batches + 1)
+            self.timestamps_cfm = self.timestamps_cfm.repeat(1, self.augment_batches + 1)
 
 
         gen_train_size = int(split_ratio[0] * gen_total.shape[1])
@@ -410,7 +416,7 @@ class PDataMMFM(PData):
     def augment_batch(self, batched_pdata, inplace=False):
         new_pdata = []
         new_batches = self.augment_batches if not inplace else 1
-        for i in range(batched_pdata.shape[0]):
+        for i in range(batched_pdata.shape[0]): 
             for j in range(new_batches):
                 if self.augment_type == 'permscale':
                     sd = partial_reverse_tomodel(
@@ -420,12 +426,14 @@ class PDataMMFM(PData):
                         copy_model=True
                     ).state_dict()
                     permutated_sd = sample_perm_scale(sd, scale_low=self.scale_low, scale_high=self.scale_high)
+                    check, (out1,out2) = check_perm_scale_symmetry(self.fix_model, sd, permutated_sd)
+                    if not check: print("Warning: Permutation-Symmetry Check Failed\n")
                     new_batch = extract_flattened_params_from_sd(permutated_sd, self.train_layer)
                 elif self.augment_type == 'gaussian':
                     new_batch = batched_pdata[i] + torch.randn_like(batched_pdata[i]) * self.gamma
                 new_pdata.append(new_batch)
         new_pdata = torch.stack(new_pdata)
-        return torch.cat([batched_pdata, new_pdata], dim=0) if not inplace else new_pdata
+        return new_pdata
 
     def align_batch(self, batched_pdata):
         # input: [b, dim]
@@ -534,7 +542,7 @@ class PDataMMFM(PData):
             )  
             gen_data = torch.cat([prepend_vector, self.gen_mmfm_pdata_train, pdata_samples], dim=0)
             if self.augment_inplace and self.augment_batches > 0:
-                for i in range(gen_data.shape[0]):
+                for i in range(1, gen_data.shape[0]):
                     gen_data[i] = self.augment_batch(gen_data[i], inplace=True)
             gen_data = gen_data.permute(1, 0, 2)
 

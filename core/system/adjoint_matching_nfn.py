@@ -19,6 +19,7 @@ from core.data.nfn_data import network_spec_from_wsfeat, WeightSpaceFeatures, pa
 
 
 from core.module.wrapper.ema import EMA
+from omegaconf import DictConfig
 
 DEBUG = False
 
@@ -46,8 +47,8 @@ def get_classification_model(net, train_layer, wsfeat: WeightSpaceFeatures, copy
 
     sds = params_to_state_dicts(train_layer, wsfeat)
     assert len(sds) == 1, "Only support single model state dict for now."
-    params = extract_flattened_params_from_sd(sds[0])
-    model = partial_reverse_tomodel(in_net, params, train_layer)
+    params = extract_flattened_params_from_sd(sds[0], train_layer)
+    model = partial_reverse_tomodel(params, in_net, train_layer)
 
     return model
 
@@ -82,8 +83,12 @@ class torch_wrapper(torch.nn.Module):
         self.model = model
 
     def forward(self, t, x, *args, **kwargs):
-        # print("SHAPES", t.shape, x.shape)
-        return self.model(t.repeat(x.shape[0]), x)
+        assert type(x) is WeightSpaceFeatures, f"Input x must be of type WeightSpaceFeatures, it is {type(x)}"
+        batch_size = x.batch_size
+        t_repeated = t.repeat(batch_size)
+        if batch_size == 1 and t_repeated.ndim == 0:
+            t_repeated = t_repeated.unsqueeze(0)
+        return self.model(t_repeated, x)
     
 def alpha(t, device):
     if not torch.is_tensor(t):
@@ -125,6 +130,7 @@ class SGDUpdate:
 
 class FinetuneNFN:
     def __init__(self, cfg, eval_only=False):
+        print(f"Creating FinetuneNFN with config: {cfg}")
         self.cfg = cfg
         self.eval_only = eval_only
         self.current_epoch = 0
@@ -137,40 +143,39 @@ class FinetuneNFN:
         self.latent_shape = None
         self.ae_model = None
 
+        task_cls = tasks[cfg.task.name]
+        self.task = task_cls(cfg)
+        self.weights_db = SmallCNNData(
+            DictConfig({"data_root": cfg.task.param.data_root})
+        )
+        self.network_spec = network_spec_from_wsfeat(
+            WeightSpaceFeatures(*next(iter(self.weights_db.train_dataloader()))[0]).to("cpu"),
+            set_all_dims=True
+        )
+
         generative_state_dict = torch.load(self.ft_cfg.meta_learner.generative_model_path, weights_only=False)
         if 'state_dict' in generative_state_dict:
             generative_state_dict = generative_state_dict['state_dict']
-            generative_state_dict = {k: v for k, v in generative_state_dict.items() if k.startswith('model.')}
-        self.cfm_model : EMA = hydra.utils.instantiate(cfg.system.model.arch.model)
+            generative_state_dict = {k.replace('model.ema.', '', 1): v for k, v in generative_state_dict.items() if k.startswith('model.ema.')}
+        self.cfm_model : EMA = hydra.utils.instantiate(cfg.system.model.arch.model, self.network_spec)
         self.cfm_model.load_state_dict(state_dict=generative_state_dict)
+        self.cfm_model_copy = copy.deepcopy(self.cfm_model).to(self.device)
+        self.cfm_model_finetune = copy.deepcopy(self.cfm_model).to(self.device)
+        del self.cfm_model
 
         try:
             self.net = torch.load(cfg.task.param.data_root, weights_only=False)['model'].to(self.device)
         except (FileNotFoundError, KeyError):
             self.net = hydra.utils.instantiate(cfg.task.model).model.to(self.device)
 
-        self.cfm_model_copy = copy.deepcopy(self.cfm_model).to(self.device)
-        self.cfm_model_finetune = copy.deepcopy(self.cfm_model).to(self.device)
-        del self.cfm_model
+        self.train_layer = cfg.task.train_layer
+        if self.train_layer == 'all':
+            self.train_layer = [name for name, module in self.net.named_parameters()]
 
         total_params = sum(torch.numel(param) for name, param in self.net.named_parameters())
         print(f"Total number of parameters in the model: {total_params}")
         self.total_params = total_params
-
-        self.train_layer = cfg.task.train_layer
-        if self.train_layer == 'all':
-            self.train_layer = [name for name, module in self.net.named_parameters()]
-        task_cls = tasks[cfg.task.name]
-        self.task = task_cls(cfg)
-        self.weights_db = SmallCNNData(
-            {
-                "data_root": cfg.task.param.data_root
-            }
-        )
-        self.network_spec = network_spec_from_wsfeat(
-            WeightSpaceFeatures(*next(iter(self.weights_db.train_dataloader()))[0]).to("cpu"),
-            set_all_dims=True
-        )
+        
         self.train_loader = self.task.train_loader
         self.val_loader = self.task.test_loader
         self.max_train_samples = self.ft_cfg.tune.max_train_samples
@@ -193,10 +198,10 @@ class FinetuneNFN:
         self.meta_optimizer = hydra.utils.instantiate(self.ft_cfg.tune.optimizer, params=self.cfm_model_finetune.parameters())
         self.step_size = self.cfg.tune.adjoint_matching.step_size
         self.am_batch_size = self.ft_cfg.adjoint_matching.m
-        self.pad_to = self.cfg.system.model.arch.model.in_dim
+        self.pad_to = -1
         self.init_weights_fn = functools.partial(self.get_init_weights, bs=self.am_batch_size, pad_to=self.pad_to)
         self.single_init_weights_fn = functools.partial(self.get_init_weights, bs=1, pad_to=self.pad_to)
-        self.n_steps = self.cfg.system.num_timesteps
+        self.n_steps = int(self.cfg.system.sample_time // self.cfg.system.sample_dt)
 
         if self.ft_cfg.tune.scheduler.type == 'torch':
             # Set T_max only if it exists in the config
@@ -228,7 +233,7 @@ class FinetuneNFN:
         trajectories = [init_weights_fn().to(self.device)]
         M = trajectories[-1].batch_size
         det_start = -1 if self.deterministic else 0.9999
-        epsilon = trajectories.clone().map(torch.randn_like)
+        epsilon = trajectories[-1].clone().map(torch.randn_like)
 
         t = torch.tensor([self.step_size]).to(self.device)
         # Trajectories final shape: len(num_timesteps), el shape (m, *dim)
@@ -242,8 +247,8 @@ class FinetuneNFN:
             # next_traj[:, self.total_params:] = 0.0  # Zero out the padding part
             trajectories.append(next_traj)
             t += self.step_size
-        
-        return trajectories
+
+        return [traj.detach().cpu() for traj in trajectories]
 
     @staticmethod
     def euler_solver(model_fn, x0, t_span):
@@ -280,11 +285,13 @@ class FinetuneNFN:
     def get_init_weights(self, bs, pad_to=-1):
         out = None
         for _ in range(bs):
-            init_weights = self.weights_db.dset.get_weight_init()
+            weights, biases = self.weights_db.dset.get_weight_init()
+            weights = [weight.unsqueeze(0) for weight in weights]
+            biases = [bias.unsqueeze(0) for bias in biases]
             if out is None:
-                out = WeightSpaceFeatures(*init_weights)
+                out = WeightSpaceFeatures(weights, biases)
             else:
-                out = out.concatenate(WeightSpaceFeatures(*init_weights))
+                out = out.concatenate(WeightSpaceFeatures(weights, biases))
         return out
 
     @torch.enable_grad()
@@ -292,9 +299,11 @@ class FinetuneNFN:
         # Apply autograd to wsfeat objects
         if not isinstance(grad_outputs, WeightSpaceFeatures):
             grad_outputs_weights = grad_outputs_biases = grad_outputs
+        else:
+            grad_outputs_weights, grad_outputs_biases = grad_outputs.weights, grad_outputs.biases
 
         # Ensure grad is on
-        inputs = inputs.detach().requires_grad_(True)
+        assert inputs.weights[0].requires_grad, "Inputs must require grad"
 
         weights_grad = torch.autograd.grad(
             outputs=outputs.weights, inputs=inputs.weights, grad_outputs=grad_outputs_weights, **autograd_kwargs
@@ -308,7 +317,7 @@ class FinetuneNFN:
     def am_step(self, trajectories, a):
         traj_meta_loss = 0
         self.meta_optimizer.zero_grad()
-        traj_length = trajectories.shape[0]
+        traj_length = len(trajectories)
         assert traj_length > 10, "Trajectories must have more than ten timesteps."
         assert traj_length % 4 == 0, "Trajectories length must be 4n for adjoint matching."
         num_grad_eval = traj_length // 2
@@ -318,10 +327,17 @@ class FinetuneNFN:
         last_half = torch.sort(last_half)[0]
         js = torch.cat([first_half, last_half], dim=0)
         print_cuda_mem("Before adjoint matching batch processing")
-        traj_sub = [trajectories[-j] for j in js.tolist()]
-        a_sub = [a[-j] for j in js.tolist()]
+        traj_sub = [trajectories[-j].to(self.device).requires_grad_(True) for j in js.tolist()]
+        a_sub = []
+        for j in js.tolist():
+            if a[-j] is None:
+                a_sub.append(None)
+            else:
+                a_sub.append(a[-j].to(self.device))
 
+        am_time = time.time()
         for idx in range(js.shape[0]):
+            print(f"Processing adjoint matching step {idx + 1}/{js.shape[0]} (timestep {js[idx].item()})")
             t = (1 - js[idx] * self.step_size).to(self.device)
             t_batch = t.repeat(self.am_batch_size).unsqueeze(-1)
             traj: WeightSpaceFeatures = traj_sub[idx]
@@ -330,54 +346,57 @@ class FinetuneNFN:
                 print(f"Warning: a_prev is all zeros at timestep {js[idx].item()}. This may lead to zero gradients.")
 
             print_cuda_mem(f"Before adjoint matching model calls (timestep {js[idx].item()})")
-            cfm_copy_out: WeightSpaceFeatures = self.cfm_model_copy(t_batch.squeeze(-1), traj)
-            print_cuda_mem(f"After first adjoint matching model call (timestep {js[idx].item()})")
-            print_cuda_mem(f"After second adjoint matching model call (timestep {js[idx].item()})")
-            d_alpha_val = d_alpha(t_batch, self.device)
-            alpha_val = alpha(t_batch, self.device)
 
-            if self.deterministic:
-                intermediate_expr = cfm_copy_out
-            else:
-                intermediate_expr = 2 * cfm_copy_out - d_alpha_val / alpha_val * traj
-            grads = self.wsfeat_autograd_grad(
-                intermediate_expr,
-                traj,
-                grad_outputs=a_prev,
-                retain_graph=False,
-                allow_unused=True
-            )
+            with torch.enable_grad():
+                cfm_copy_out: WeightSpaceFeatures = self.cfm_model_copy(t_batch.squeeze(-1), traj)
+                print_cuda_mem(f"After first adjoint matching model call (timestep {js[idx].item()})")
+                print_cuda_mem(f"After second adjoint matching model call (timestep {js[idx].item()})")
+                d_alpha_val = d_alpha(t_batch, self.device)
+                alpha_val = alpha(t_batch, self.device)
+
+                if self.deterministic:
+                    intermediate_expr = cfm_copy_out
+                else:
+                    intermediate_expr = 2 * cfm_copy_out - d_alpha_val / alpha_val * traj
+                weights_grad = torch.autograd.grad(
+                    outputs=intermediate_expr.weights, inputs=traj.weights, grad_outputs=a_prev.weights, retain_graph=True, allow_unused=True
+                )
+                biases_grad = torch.autograd.grad(
+                    outputs=intermediate_expr.biases, inputs=traj.biases, grad_outputs=a_prev.biases, retain_graph=False, allow_unused=True
+                )
+                grads = WeightSpaceFeatures(weights_grad, biases_grad)
+
             cfm_copy_out = cfm_copy_out.detach()  # Detach to free the computation graph, but keep the tensor for later use
-
             with torch.no_grad():
                 if idx != js.shape[0] - 1:
                     a_update = a_prev + self.step_size * grads
                     a_sub[idx + 1] = a_update
 
-            cfm_finetune_out = self.cfm_model_finetune(t_batch.squeeze(-1), traj.detach())
+            cfm_finetune_out: WeightSpaceFeatures = self.cfm_model_finetune(t_batch.squeeze(-1), traj.detach())
             sigma_val = sigma(t_batch, self.step_size, self.device) / 0.001
             loss_vec = (cfm_finetune_out - cfm_copy_out.detach()) + a_prev.detach() if self.deterministic else 2 / sigma_val * (cfm_finetune_out - cfm_copy_out.detach()) + sigma_val * a_prev.detach()
 
             loss = (loss_vec ** 2).parameter_sum()
             loss = loss.mean()
-            loss.backward()
-            traj_meta_loss += loss.item()
+            traj_meta_loss += loss
 
+        traj_meta_loss.backward()
         torch.nn.utils.clip_grad_norm_(self.cfm_model_finetune.parameters(), self.ft_cfg.tune.max_grad_norm)
         self.meta_optimizer.step()
         self.meta_scheduler.step()
-        return traj_meta_loss / js.shape[0]
+        print(f"Adjoint matching step took {(time.time() - am_time)/js.shape[0]:.2f} seconds on average.")
+        return traj_meta_loss.item() / js.shape[0]
 
     def run(self):
         best_val_acc = 0.0
-        with torch.no_grad():
-            copy_out = self._eval_vectorfield(self.cfm_model_copy, self.single_init_weights_fn).detach().cpu()
-            copy_model = get_classification_model(self.net, self.train_layer, copy_out, copy_net=True)
-            copy_model.eval()
+        # with torch.no_grad():
+        #     copy_out = self._eval_vectorfield(self.cfm_model_copy, self.single_init_weights_fn).detach().cpu()
+        #     copy_model = get_classification_model(self.net, self.train_layer, copy_out, copy_net=True)
+        #     copy_model.eval()
 
-            test_base_model_accuracy(copy_model, self.val_loader, self.device)
-            test_base_model_accuracy(self.net, self.val_loader, self.device)
-            del copy_model
+        #     test_base_model_accuracy(copy_model, self.val_loader, self.device)
+        #     test_base_model_accuracy(self.net, self.val_loader, self.device)
+        #     del copy_model
 
         print(f"Running for {self.ft_cfg.tune.num_epochs} epochs")
         torch.autograd.set_detect_anomaly(True)
@@ -388,7 +407,7 @@ class FinetuneNFN:
             running_batch_time = 0.0
             with torch.no_grad():
                 # Trajectories outside means that cfm_model_finetune is being updated more than once per epoch.
-                trajectories: List[WeightSpaceFeatures] = self.traj_solve(self.cfm_model_finetune, init_weights_fn=self.init_weights_fn).detach().cpu()
+                trajectories: List[WeightSpaceFeatures] = self.traj_solve(self.cfm_model_finetune, init_weights_fn=self.init_weights_fn)
                 ema_trajectories = self.ema_update(trajectories, alpha=self.ema_alpha)
                 a = [None] * len(trajectories)
                 
@@ -416,7 +435,7 @@ class FinetuneNFN:
                             for name, param in classification_model.named_parameters():
                                 if name in self.train_layer:
                                     grad_state_dict[name] = param.grad
-                            grad_wsfeat = WeightSpaceFeatures(*state_dict_to_tensors(grad_state_dict))
+                            grad_wsfeat = WeightSpaceFeatures(*state_dict_to_tensors(grad_state_dict)).cpu().detach()
                             if a[-1] is None:
                                 a[-1] = grad_wsfeat
                             else:
@@ -427,7 +446,7 @@ class FinetuneNFN:
                     if (i + 1) % self.am_step_every_n_batches == 0:
                         # Perform adjoint matching step every am_step_every_n_batches
                         tqdm.tqdm.write(f"Performing adjoint matching step at batch {i}...")
-                        a[-1] /= self.am_step_every_n_batches
+                        a[-1] = a[-1] * (1/self.am_step_every_n_batches)
                         if a[-1] is None:
                             tqdm.tqdm.write(f"Warning: a[-1] is all zeros at batch {i}. This may lead to zero gradients.")
                         a[-1] = self.pre_process_reward(ema_trajectories[-1], a[-1])

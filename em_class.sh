@@ -1,7 +1,7 @@
 #!/bin/bash
 
 export HYDRA_FULL_ERROR=1
-OUTPUT_DIR="./em_cf_runs/cifar10-nft"
+OUTPUT_DIR="./run_outputs/em_cf_runs/cifar10-nft"
 # 5e-3, 100, w/ pos_enc, scale 3
 for lr in 1e-2 5e-3; do
     for init_scale in 100.0 1000.0; do

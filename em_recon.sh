@@ -2,7 +2,7 @@
 
 # init scale, lr, gff scale, n blocks
 export HYDRA_FULL_ERROR=1
-OUTPUT_DIR="./em_runs/full-batch-equivresnet"
+OUTPUT_DIR="./run_outputs/em_runs/full-batch-equivresnet"
 mkdir -p "$OUTPUT_DIR"
 python stylize_siren.py \
     system=em_recon \

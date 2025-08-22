@@ -141,11 +141,23 @@ def make_cnn():
         nn.Linear(16, 10)
     )
 
-def check_same(cnn1, cnn2, ch=3):
-    inp = torch.randn(20, ch, 32, 32)
-    out1 = cnn1(inp)
-    out2 = cnn2(inp)
-    return torch.allclose(out1, out2)
+def check_same(cnn1, cnn2, ch=None):
+    # Determine input channels from the first Conv2d layer
+    def get_in_channels(model):
+        for layer in model.modules():
+            if isinstance(layer, nn.Conv2d):
+                return layer.in_channels
+        return 1  # Default to 1 if not found
+
+    channel = ch if ch is not None else get_in_channels(cnn1)
+    try:
+        inp = torch.randn(20, channel, 32, 32)
+        out1 = cnn1(inp)
+        out2 = cnn2(inp)
+        return torch.allclose(out1, out2), (out1, out2)
+    except Exception:
+        print(f"Error occurred while checking equality between CNNs")
+        return False, (out1, out2)
 
 def old_check_perm_scale_symmetry(state_dict, scale_low=-1.0, scale_high=1.0):
     # Sanity check that we are permuting CNN channels properly.

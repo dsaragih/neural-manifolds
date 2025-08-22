@@ -13,22 +13,34 @@ model:
       # in_channel: 1
       # symmetric_reshape: false
       _target_: core.module.modules.monomial_nfn.InvariantResTimeNFN
-      hchannels: [32,32,32,32,32,32]
+      num_channels: 64
+      num_layers: 5
       normalize: false
       lnorm: null
       append_stats: false
       append_last: true
+      out_scale: -1
+      hn_input_emb: false
+      layer_input_emb: true
+      hnps_dim: 16
+      init_type: xavier_normal
+      model_type: null
 
       mode: HNPS
 
       pos_enc_cls: 
-        _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+        # _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+        # _partial_: true
+        _target_: core.module.modules.nfn_layers.IOSinusoidalEncoding
         _partial_: true
+        max_freq: 10
+        num_bands: 6
+        enc_layers: false
 
       inp_enc_cls: 
         _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
         _partial_: true
-        mapping_size: 16
+        mapping_size: 32
         scale: 3
 
       hypernet:
@@ -80,7 +92,7 @@ time_density:
 train:
   optimizer:
     _target_: torch.optim.AdamW
-    lr: 1e-3
+    lr: 5e-4
     weight_decay: 1e-2
 
   # lr_scheduler:
@@ -89,7 +101,7 @@ train:
   #   num_training_steps: ${system.train.trainer.max_steps}
   lr_scheduler:
     _target_: torch.optim.lr_scheduler.MultiStepLR
-    milestones: [50, 100, 150, 200, 300, 400, 500]
+    milestones: [50, 100, 150, 200, 500, 600]
     gamma: 0.5
 
   trainer:
@@ -109,9 +121,9 @@ train:
     callbacks:
       - _target_: pytorch_lightning.callbacks.ModelCheckpoint
         dirpath: ${output_dir}/checkpoints
-        monitor: 'val/img_loss'
-        mode: 'min'
-        save_top_k: 0
+        monitor: 'best_g_acc/val'
+        mode: 'max'
+        save_top_k: 1
         filename: 'best'
         save_last: true
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 export HYDRA_FULL_ERROR=1
-OUTPUT_DIR="./efm_runs/full_batch-hnps-perceiver-powerden2.0-x1-aug"
+OUTPUT_DIR="./run_outputs/efm_runs/full_batch-hnps-perceiver-powerden2.0-x1-aug"
 mkdir -p "$OUTPUT_DIR"
 
 lr=2e-4

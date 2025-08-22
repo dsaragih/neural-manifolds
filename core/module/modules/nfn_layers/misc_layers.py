@@ -91,7 +91,7 @@ class UnflattenWeights(nn.Module):
 
 
 class LearnedScale(nn.Module):
-    def __init__(self, network_spec: NetworkSpec, init_scale, edge_multiplier=5.0):
+    def __init__(self, network_spec: NetworkSpec, init_scale, edge_multiplier=1.0):
         super().__init__()
         self.weight_scales = nn.ParameterList()
         self.bias_scales = nn.ParameterList()

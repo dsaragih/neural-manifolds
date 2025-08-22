@@ -5,7 +5,7 @@ GAUSSIAN_ARGS="+task.param.init_type=gaussian_vector"
 
 for SAVEPOINTS in 3; do
     for DATASET in cifar10 mnist; do
-        OUTPUT_DIR=./mmfm-test-outputs/align-training-$DATASET-save$SAVEPOINTS
+        OUTPUT_DIR=./run_outputs/mmfm-test-outputs/align-training-$DATASET-save$SAVEPOINTS
         mkdir -p "$OUTPUT_DIR"
         EXTRA_ARGS=""
         if [ "$DATASET" = "mnist" ]; then

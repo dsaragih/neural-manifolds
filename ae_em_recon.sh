@@ -1,7 +1,7 @@
 #!/bin/bash
 
 export HYDRA_FULL_ERROR=1
-OUTPUT_DIR="./em_encoded_runs/full_batch-imgloss"
+OUTPUT_DIR="./run_outputs/em_encoded_runs/full_batch-imgloss"
 mkdir -p "$OUTPUT_DIR"
 python stylize_siren.py \
     system=ae_em_recon \
