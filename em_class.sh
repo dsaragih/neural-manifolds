@@ -1,13 +1,15 @@
 #!/bin/bash
 
 export HYDRA_FULL_ERROR=1
-OUTPUT_DIR="./run_outputs/em_cf_runs/cifar10-nft"
-# 5e-3, 100, w/ pos_enc, scale 3
-for lr in 1e-2 5e-3; do
-    for init_scale in 100.0 1000.0; do
-        for inp_enc_scale in 1 3 6; do
-            RUN_DIR="${OUTPUT_DIR}-lr_${lr}-init_${init_scale}-inp_enc_scale_${inp_enc_scale}"
-            mkdir -p "$RUN_DIR"
+OUTPUT_DIR="./run_outputs/em_cf_runs/cifar10-resnet-cosine"
+# disables checkpointing
+DISABLE_CKPT_ARGS="+system.train.trainer.enable_checkpointing=false system.train.trainer.callbacks=''"
+RUN_DIR="${OUTPUT_DIR}"
+mkdir -p "$RUN_DIR"
+
+for lr in 2e-3; do
+    for output_scale in 1.0 4.0 10.0; do
+        for num_layers in 4 5; do
             python stylize_siren.py \
                 system=em_class \
                 task=cifar10_mmfm_cnn3 \
@@ -22,15 +24,15 @@ for lr in 1e-2 5e-3; do
                 system.sample_time=1.0 \
                 +system.train.trainer.limit_val_batches=1 \
                 system.train.trainer.check_val_every_n_epoch=50 \
-                output_dir="$RUN_DIR" \
+                output_dir="$RUN_DIR-lr_${lr}_outputscale_${output_scale}_nl_${num_layers}" \
+                system.train.trainer.max_steps=4000 \
                 system.train.optimizer.lr=$lr \
-                system.train.trainer.max_steps=2500 \
-                system.model.arch.model.head_cls.init_scale=$init_scale \
-                system.model.arch.model.inp_enc_cls.scale=$inp_enc_scale
+                system.model.arch.model.head_cls.output_scale=$output_scale \
+                system.model.arch.model.num_layers=$num_layers \
+                $DISABLE_CKPT_ARGS
         done
     done
 done
-
 
 # CD training.
 # Max steps +2000 of the first stage.

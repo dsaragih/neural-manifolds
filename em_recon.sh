@@ -2,7 +2,9 @@
 
 # init scale, lr, gff scale, n blocks
 export HYDRA_FULL_ERROR=1
-OUTPUT_DIR="./run_outputs/em_runs/full-batch-equivresnet"
+# disables checkpointing
+DISABLE_CKPT_ARGS="+system.train.trainer.enable_checkpointing=false system.train.trainer.callbacks=''"
+OUTPUT_DIR="./run_outputs/em_runs/med-batch-equivresnet"
 mkdir -p "$OUTPUT_DIR"
 python stylize_siren.py \
     system=em_recon \
@@ -14,12 +16,13 @@ python stylize_siren.py \
     system.sample_dt=0.01 \
     system.sample_time=1.0 \
     +system.train.trainer.limit_val_batches=1 \
-    +system.train.trainer.limit_train_batches=10 \
-    system.train.trainer.check_val_every_n_epoch=50 \
+    +system.train.trainer.limit_train_batches=100 \
+    system.train.trainer.check_val_every_n_epoch=10 \
     output_dir=$OUTPUT_DIR \
-    system.train.optimizer.lr=5e-4 \
-    system.train.trainer.max_steps=5000 \
+    system.train.optimizer.lr=1e-3 \
+    system.train.trainer.max_steps=50000 \
     system.train.fid_eval=false \
+    $DISABLE_CKPT_ARGS
     # system.model.arch.model.head_cls.init_scale=10.0
     # system.model.arch.model.head_cls.output_scale=10.0 
 

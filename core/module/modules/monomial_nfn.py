@@ -510,7 +510,7 @@ class MlpHead(nn.Module):
         for i in range(2):
             if lnorm:
                 head_layers.append(nn.LayerNorm(h_size))
-            head_layers.append(nn.GELU())
+            head_layers.append(nn.ReLU())
             if dropout > 0:
                 head_layers.append(nn.Dropout(p=dropout))
             head_layers.append(nn.Linear(h_size, h_size if i == 0 else num_out))

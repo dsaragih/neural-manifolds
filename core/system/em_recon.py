@@ -465,14 +465,14 @@ class EM(BaseSystem):
 
         total_loss = flow_loss + cd_loss
 
-        # # Image loss if provided
-        # if 'img' in kwargs:
-        #     img = kwargs['img']
-        #     x1_hat = x0_flow + vt
-        #     img_hat = self.task.sample_diffble(x1_hat)
-        #     img_loss = torch.nn.functional.mse_loss(img_hat, img)
-        #     total_loss = img_loss
-        #     self.log("loss/train/img_loss", img_loss.item(), prog_bar=True, on_step=True, on_epoch=False)
+        # Image loss if provided
+        if 'img' in kwargs:
+            img = kwargs['img']
+            x1_hat = x0_flow + vt
+            img_hat = self.task.sample_diffble(x1_hat)
+            img_loss = torch.nn.functional.mse_loss(img_hat, img)
+            total_loss = img_loss
+            self.log("loss/train/img_loss", img_loss.item(), prog_bar=True, on_step=True, on_epoch=False)
 
         return total_loss, flow_loss, cd_loss, pos_energy, neg_energy
     

@@ -6,7 +6,7 @@ mkdir -p "$OUTPUT_DIR"
 
 DISABLE_CKPT_ARGS="+system.train.trainer.enable_checkpointing=false system.train.trainer.callbacks=''"
 
-for dataset in cifar10; do
+for dataset in mnist cifar10; do
     python stylize_siren.py \
         system=efm_class \
         task=${dataset}_mmfm_cnn3 \
@@ -23,8 +23,7 @@ for dataset in cifar10; do
         +system.train.trainer.limit_val_batches=1 \
         system.train.trainer.check_val_every_n_epoch=50 \
         system.train.trainer.max_steps=5000 \
-        output_dir=$OUTPUT_DIR-TEST-${dataset} \
-        $DISABLE_CKPT_ARGS
+        output_dir=$OUTPUT_DIR-${dataset} 
         # load_system_checkpoint=$OUTPUT_DIR-${dataset}/checkpoints/best.ckpt
 done
     # load_system_checkpoint=$OUTPUT_DIR/checkpoints/last-v1.ckpt

@@ -53,22 +53,41 @@ model:
       # fold_rate: 3
 
       _target_: core.module.modules.monomial_nfn.InvariantResTimeNFN
-      hchannels: [256,256,256]
+      num_channels: 64
+      num_layers: 5
       normalize: false
       lnorm: null
       append_stats: false
+      append_last: false
+      out_scale: -1
+      hn_input_emb: false
+      layer_input_emb: true
+      hnps_dim: 16
+      init_type: xavier_normal
+      model_type: null
 
-      mode: HNPSSiren
+      mode: HNPS
 
       pos_enc_cls: 
-        _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+        # _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+        # _partial_: true
+        _target_: core.module.modules.nfn_layers.IOSinusoidalEncoding
         _partial_: true
+        max_freq: 10
+        num_bands: 6
+        enc_layers: false
 
       inp_enc_cls: 
         _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
         _partial_: true
-        mapping_size: 128
-        scale: 0.3
+        mapping_size: 32
+        scale: 3
+
+      hypernet:
+        _target_: core.module.modules.monomial_nfn.HyperNetwork
+        _partial_: true
+        hidden_size: 256
+        hidden_layers: 1
 
       head_cls:
         _target_: core.module.modules.monomial_nfn.MlpHead
@@ -77,7 +96,7 @@ model:
         num_out: 1
         lnorm: false
         pool_mode: "HNPS_param_mul_L2"
-        h_size: 512
+        h_size: 200
         dropout: 0.0
         output_scale: 1.0
 

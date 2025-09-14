@@ -2,9 +2,11 @@
 
 ### [Paper](https://arxiv.org/abs/2507.10623) 
 
-![Motivation of p-diff](figs/f2sl.png)
+![Motivation of p-diff](figs/pipeline.png)
 
 This repository contains the code and implementation details for the research paper titled "Flows and Diffusions on the Neural Manifold." The paper explores novel paradigms in deep learning, specifically focusing on neural network weight generation using flows and diffusion models.
+
+**WIP:** Implementation for *Solving Inverse Problems on Weight Space via Equivariant Diffusions*
 
 
 ## Authors
@@ -32,7 +34,7 @@ git clone https://github.com/dsaragih/neural-manifolds.git
 pip install -r requirements.txt
 ```
 
-### **Running**
+### Running CNN3 generation
 We use  [Hydra](https://hydra.cc/docs/intro/) package for our configuration. You can modify the configuration by modifying the config file as well as command line. 
 
 A clean run is done in two steps: one to obtain the relevant parameters for the task, and the second to train and test the generative model of the parameters.
@@ -46,6 +48,20 @@ python task_training.py task=cifar10
 sh direct_mmfm.sh
 ```
 _See the respective `.sh` files for more examples of how to run the code for different tasks._
+
+### Running INR generation
+
+The parameters can be obtained from the [drive](https://drive.google.com/drive/folders/15CdOTPWHqDcS4SwbIdm100rXkTYZPcC5) courtesy of the [NFN repository](https://github.com/AllanYangZhou/nfn/tree/main/experiments). 
+
+The data path can be set in [inr_recon.yaml](configs/task/inr_recon.yaml).
+
+To start generating, run the script:
+
+```
+sh em_recon.sh
+# or sh efm_recon.sh
+```
+Both options use a MonomialNFN + HyperNetwork architecture that uses residual connections. The difference is that a scalar potential is learned for the first option, while the second option learns the drift directly.
 
 ## Citation
 If you found our work useful, please consider citing us.

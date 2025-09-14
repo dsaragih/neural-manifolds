@@ -68,7 +68,11 @@ class EM_CFTask(EM):
         if getattr(self.model_cfg, "arch", False) and getattr(self.model_cfg.arch, "_target_", "").endswith("EMA"):
             # Instantiate the inner model with spec
             model_cfg = self.model_cfg.arch.model
-            model = hydra.utils.instantiate(model_cfg, spec)
+            if getattr(self.model_cfg.arch.model, "_target_", "").endswith("AutoEncoder"):
+                model = hydra.utils.instantiate(model_cfg, spec)
+                self.task.set_batch_siren(spatial=self.model_cfg.arch.model.spatial)
+            else:
+                model = hydra.utils.instantiate(model_cfg, spec)
             # Now instantiate EMA, passing the model as 'model'
             ema_cfg = dict(self.model_cfg.arch)
             ema_cfg.pop("model")
@@ -114,9 +118,6 @@ class EM_CFTask(EM):
         # Log losses
         self.log("loss/train", loss.item(), prog_bar=True, on_step=True, on_epoch=False)
         self.log("flow_loss/train", flow_loss.item(), prog_bar=True, on_step=True, on_epoch=False)
-        self.log("cd_loss/train", cd_loss.item(), prog_bar=True, on_step=True, on_epoch=False)
-        self.log("pos_energy/train", pos_energy.mean().item(), prog_bar=True, on_step=True, on_epoch=False)
-        self.log("neg_energy/train", neg_energy.mean().item(), prog_bar=True, on_step=True, on_epoch=False)
 
         return loss
 

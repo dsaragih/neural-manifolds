@@ -157,7 +157,7 @@ class FinetuneNFN:
         if 'state_dict' in generative_state_dict:
             generative_state_dict = generative_state_dict['state_dict']
             generative_state_dict = {k.replace('model.ema.', '', 1): v for k, v in generative_state_dict.items() if k.startswith('model.ema.')}
-        self.cfm_model : EMA = hydra.utils.instantiate(cfg.system.model.arch.model, self.network_spec)
+        self.cfm_model = hydra.utils.instantiate(cfg.system.model.arch.model, self.network_spec)
         self.cfm_model.load_state_dict(state_dict=generative_state_dict)
         self.cfm_model_copy = copy.deepcopy(self.cfm_model).to(self.device)
         self.cfm_model_finetune = copy.deepcopy(self.cfm_model).to(self.device)
@@ -218,13 +218,13 @@ class FinetuneNFN:
             )
         else:
             raise ValueError(f"Unknown scheduler type: {self.ft_cfg.tune.scheduler.type}")
-        
-    def ema_update(self, value, alpha=0.99):
+
+    def ema_update(self, value: List[WeightSpaceFeatures], alpha=0.99) -> List[WeightSpaceFeatures]:
         """Exponential moving average update."""
         if self.ema_value is None:
             self.ema_value = value
             return value
-        self.ema_value = alpha * self.ema_value + (1 - alpha) * value
+        self.ema_value = [alpha * v + (1 - alpha) * new for v, new in zip(self.ema_value, value)]
         return self.ema_value
 
 
@@ -260,8 +260,7 @@ class FinetuneNFN:
 
         for t0, t1 in zip(t_span[:-1], t_span[1:]):
             dt = t1 - t0
-            with torch.enable_grad():
-                dVdx = model_fn(t0, x)
+            dVdx = model_fn(t0, x)
             x = x + dVdx * dt
             trajectory.append(x.clone())
 
@@ -327,28 +326,28 @@ class FinetuneNFN:
         last_half = torch.sort(last_half)[0]
         js = torch.cat([first_half, last_half], dim=0)
         print_cuda_mem("Before adjoint matching batch processing")
-        traj_sub = [trajectories[-j].to(self.device).requires_grad_(True) for j in js.tolist()]
+        traj_sub = [trajectories[-j] for j in js.tolist()]
         a_sub = []
         for j in js.tolist():
             if a[-j] is None:
                 a_sub.append(None)
             else:
-                a_sub.append(a[-j].to(self.device))
+                a_sub.append(a[-j])
 
         am_time = time.time()
         for idx in range(js.shape[0]):
-            print(f"Processing adjoint matching step {idx + 1}/{js.shape[0]} (timestep {js[idx].item()})")
+            # print(f"Processing adjoint matching step {idx + 1}/{js.shape[0]} (timestep {js[idx].item()})")
             t = (1 - js[idx] * self.step_size).to(self.device)
             t_batch = t.repeat(self.am_batch_size).unsqueeze(-1)
-            traj: WeightSpaceFeatures = traj_sub[idx]
-            a_prev: WeightSpaceFeatures = a_sub[idx]
+            traj: WeightSpaceFeatures = traj_sub[idx].to(self.device).requires_grad_(True)
+            a_prev: WeightSpaceFeatures = a_sub[idx].to(self.device)
             if a_prev is None:
                 print(f"Warning: a_prev is all zeros at timestep {js[idx].item()}. This may lead to zero gradients.")
 
             print_cuda_mem(f"Before adjoint matching model calls (timestep {js[idx].item()})")
 
+            cfm_copy_out: WeightSpaceFeatures = self.cfm_model_copy(t_batch.squeeze(-1), traj)
             with torch.enable_grad():
-                cfm_copy_out: WeightSpaceFeatures = self.cfm_model_copy(t_batch.squeeze(-1), traj)
                 print_cuda_mem(f"After first adjoint matching model call (timestep {js[idx].item()})")
                 print_cuda_mem(f"After second adjoint matching model call (timestep {js[idx].item()})")
                 d_alpha_val = d_alpha(t_batch, self.device)
@@ -389,14 +388,14 @@ class FinetuneNFN:
 
     def run(self):
         best_val_acc = 0.0
-        # with torch.no_grad():
-        #     copy_out = self._eval_vectorfield(self.cfm_model_copy, self.single_init_weights_fn).detach().cpu()
-        #     copy_model = get_classification_model(self.net, self.train_layer, copy_out, copy_net=True)
-        #     copy_model.eval()
+        with torch.no_grad():
+            copy_out = self._eval_vectorfield(self.cfm_model_copy, self.single_init_weights_fn).detach().cpu()
+            copy_model = get_classification_model(self.net, self.train_layer, copy_out, copy_net=True)
+            copy_model.eval()
 
-        #     test_base_model_accuracy(copy_model, self.val_loader, self.device)
-        #     test_base_model_accuracy(self.net, self.val_loader, self.device)
-        #     del copy_model
+            test_base_model_accuracy(copy_model, self.val_loader, self.device)
+            test_base_model_accuracy(self.net, self.val_loader, self.device)
+            del copy_model
 
         print(f"Running for {self.ft_cfg.tune.num_epochs} epochs")
         torch.autograd.set_detect_anomaly(True)
@@ -467,7 +466,7 @@ class FinetuneNFN:
             print_cuda_mem("After adjoint matching")
 
             end_init_adj_time = time.time() - init_adj_time
-            print(f"Adjoint time per batch: {end_init_adj_time / self.am_batch_size:.2f} seconds")
+            print(f"Adjoint time / batch size: {end_init_adj_time / self.am_batch_size:.2f} seconds")
             tqdm.tqdm.write("\n")      
 
             if epoch % self.ft_cfg.tune.val_every_n_epochs != 0 and epoch != self.ft_cfg.tune.num_epochs - 1:
@@ -497,31 +496,31 @@ class FinetuneNFN:
             
         self.writer.close()
 
+    @torch.no_grad()
     def validation_step(self, init_weights_fn):
         running_val_loss = 0.0
         running_val_accuracy = 0.0
         running_copy_accuracy = 0.0
+        self.cfm_model_finetune.eval()
 
-        with tqdm.tqdm(self.val_loader, leave=True, desc=f"Epoch {self.current_epoch}; Val", postfix={'val_loss': 0.0, 'val_accuracy': 0.0, 'val_copy_accuracy': 0.0}) as pbar:
-            with torch.no_grad():
-                out = self._eval_vectorfield(self.cfm_model_finetune, init_weights_fn=init_weights_fn).detach().cpu()
-                classification_model = get_classification_model(self.net, self.train_layer, out, copy_net=True).to(self.device)
+        copy_out = self._eval_vectorfield(self.cfm_model_copy, init_weights_fn=init_weights_fn).detach().cpu()
+        copy_model = get_classification_model(self.net, self.train_layer, copy_out, copy_net=True).to(self.device)
+        out = self._eval_vectorfield(self.cfm_model_finetune, init_weights_fn=init_weights_fn).detach().cpu()
+        classification_model = get_classification_model(self.net, self.train_layer, out, copy_net=True).to(self.device)
 
-                copy_out = self._eval_vectorfield(self.cfm_model_copy, init_weights_fn=init_weights_fn).detach().cpu()
-                copy_model = get_classification_model(self.net, self.train_layer, copy_out, copy_net=True).to(self.device)
-                assert not torch.allclose(out, copy_out), "out and copy_out are the same."
-                
-                for i, (batch, target) in enumerate(pbar):
-                    batch, target = batch.to(self.device), target.to(self.device)
-                    loss = self.loss_fn(classification_model(batch.to(self.device)), target.to(self.device)).item()
-                    accuracy = (classification_model(batch).argmax(1) == target).sum().item()/self.val_loader.batch_size
-                    copy_accuracy = (copy_model(batch).argmax(1) == target).sum().item()/self.val_loader.batch_size
-                    running_val_loss += loss
-                    running_val_accuracy += accuracy
-                    running_copy_accuracy += copy_accuracy
-                    pbar.set_postfix({'val_loss': running_val_loss / (i + 1), 'val_accuracy': 100 * running_val_accuracy / (i + 1), 'val_copy_accuracy': 100 * running_copy_accuracy / (i + 1)})
+        # assert not torch.allclose(out, copy_out), "out and copy_out are the same."
+        with tqdm.tqdm(self.val_loader, leave=True, desc=f"Epoch {self.current_epoch}; Val", postfix={'val_loss': 0.0, 'val_accuracy': 0.0, 'val_copy_accuracy': 0.0}) as pbar: 
+            for i, (batch, target) in enumerate(pbar):
+                batch, target = batch.to(self.device), target.to(self.device)
+                loss = self.loss_fn(classification_model(batch.to(self.device)), target.to(self.device)).item()
+                accuracy = (classification_model(batch).argmax(1) == target).sum().item()/self.val_loader.batch_size
+                copy_accuracy = (copy_model(batch).argmax(1) == target).sum().item()/self.val_loader.batch_size
+                running_val_loss += loss
+                running_val_accuracy += accuracy
+                running_copy_accuracy += copy_accuracy
+                pbar.set_postfix({'val_loss': running_val_loss / (i + 1), 'val_accuracy': 100 * running_val_accuracy / (i + 1), 'val_copy_accuracy': 100 * running_copy_accuracy / (i + 1)})
 
-
+        self.cfm_model_finetune.train()
         return running_val_loss, running_val_accuracy, running_copy_accuracy
 
     def eval_step(self, eval_net=False):
@@ -664,19 +663,13 @@ class FinetuneNFN:
                         cfm_model_finetune,
                         single_init_weights_fn
                     ).detach().cpu()
-                    # out = self.traj_solve(cfm_model_finetune, init_weights_fn=single_init_weights_fn).detach().cpu()
-                    # out = out[-1].unsqueeze(0)  # Get the last timestep outpu
                     classification_model = get_classification_model(net, self.train_layer, out, copy_net=True).to(self.device)
                     copy_out = self._eval_vectorfield(self.cfm_model_copy, init_weights_fn=self.single_init_weights_fn).detach().cpu()
                     copy_model = get_classification_model(net, self.train_layer, copy_out, copy_net=True).to(self.device)
 
-                    # Check that out and copy_out are not the same
-                    assert not torch.allclose(out, copy_out), "out and copy_out are the same."
 
                     for i, (batch, target) in enumerate(pbar):
                         batch, target = batch.to(self.device), target.to(self.device)
-                        # if batch.shape[1] == 1:
-                        #     batch = torch.cat([batch, batch, batch], dim=1)
 
                         loss = loss_fn(classification_model(batch), target).item()
                         accuracy = (classification_model(batch).argmax(1) == target).sum().item() / self.val_loader.batch_size
@@ -731,7 +724,7 @@ def finetune(cfg, eval_only=False):
     """
     finetune_instance = FinetuneNFN(cfg, eval_only=eval_only)
     if eval_only:
-        finetune_instance.eval_step(eval_net=True)
+        finetune_instance.eval_step(eval_net=False)
     else:
         finetune_instance.run()
 

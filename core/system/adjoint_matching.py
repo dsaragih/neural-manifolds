@@ -518,6 +518,7 @@ class Finetune:
         running_val_accuracy = 0.0
         running_copy_accuracy = 0.0
 
+        self.cfm_model_finetune.eval()
         with tqdm.tqdm(self.val_loader, leave=True, desc=f"Epoch {self.current_epoch}; Val", postfix={'val_loss': 0.0, 'val_accuracy': 0.0, 'val_copy_accuracy': 0.0}) as pbar:
             with torch.no_grad():
                 # out = self.traj_solve(self.cfm_model_finetune, init_weights_fn=init_weights_fn).detach().cpu()
@@ -539,7 +540,7 @@ class Finetune:
                     running_copy_accuracy += copy_accuracy
                     pbar.set_postfix({'val_loss': running_val_loss / (i + 1), 'val_accuracy': 100 * running_val_accuracy / (i + 1), 'val_copy_accuracy': 100 * running_copy_accuracy / (i + 1)})
 
-
+        self.cfm_model_finetune.train()
         return running_val_loss, running_val_accuracy, running_copy_accuracy
 
     def eval_step(self, eval_net=False):

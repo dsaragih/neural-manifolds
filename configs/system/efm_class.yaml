@@ -13,8 +13,8 @@ model:
       # in_channel: 1
       # symmetric_reshape: false
       _target_: core.module.modules.monomial_nfn.InvariantResTimeNFN
-      num_channels: 64
-      num_layers: 5
+      num_channels: 32
+      num_layers: 4
       normalize: false
       lnorm: null
       append_stats: false
@@ -33,14 +33,14 @@ model:
         # _partial_: true
         _target_: core.module.modules.nfn_layers.IOSinusoidalEncoding
         _partial_: true
-        max_freq: 10
+        max_freq: 6 # 10
         num_bands: 6
         enc_layers: false
 
       inp_enc_cls: 
         _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
         _partial_: true
-        mapping_size: 32
+        mapping_size: 16
         scale: 3
 
       hypernet:
@@ -82,7 +82,7 @@ grad_clip: 100.0
 sigma: 1e-3
 sample_dt: 0.01
 save_every_dt: 0.1
-sample_time: 3.0
+sample_time: 1.0
 num_grad_evals: 100
 parameterization: x1
 time_density:
@@ -92,7 +92,7 @@ time_density:
 train:
   optimizer:
     _target_: torch.optim.AdamW
-    lr: 5e-4
+    lr: 1e-3
     weight_decay: 1e-2
 
   # lr_scheduler:

@@ -40,38 +40,86 @@ model:
       #   dropout: 0.0
       #   output_scale: 1.0
 
-      _target_: core.module.modules.monomial_nfn.InvariantTimeNFT
-      num_blocks: 3
-      pos_enc_cls: 
-        _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
-        _partial_: true
+      # _target_: core.module.modules.monomial_nfn.InvariantTimeNFT
+      # num_blocks: 3
+      # pos_enc_cls: 
+      #   _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+      #   _partial_: true
         
+      # inp_enc_cls: 
+      #   _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
+      #   _partial_: true
+      #   mapping_size: 16
+      #   scale: 6
+      #   # _target_: core.module.modules.nfn_layers.HNPSLinear
+      #   # _partial_: true
+      #   # out_channels: 32
+      #   # init_type: "xavier_normal"
+
+      # head_cls:
+      #   _target_: core.module.modules.monomial_nfn.PerceiverPooling
+      #   _partial_: true
+      #   n_latent: 16
+      #   latent_dim: 1
+      #   reduce: true
+      #   attn_dropout: 0
+      #   ff_dropout: 0
+      #   self_per_cross_attn: 0
+      #   init_scale: 1.0
+
+
+      # num_heads: 4
+      # ff_factor: 4
+      # dropout: 0
+      # share_projections: false
+
+      _target_: core.module.modules.monomial_nfn.InvariantResTimeNFN
+      num_channels: 32
+      num_layers: 4
+      normalize: false
+      lnorm: null
+      append_stats: false
+      append_last: false
+      out_scale: -1
+      hn_input_emb: false
+      layer_input_emb: true
+      hnps_dim: 16
+      init_type: xavier_normal
+      model_type: null
+
+      mode: HNPS
+
+      pos_enc_cls: 
+        # _target_: core.module.modules.nfn_layers.LearnedPosEmbedding
+        # _partial_: true
+        _target_: core.module.modules.nfn_layers.IOSinusoidalEncoding
+        _partial_: true
+        max_freq: 6
+        num_bands: 6
+        enc_layers: false
+
       inp_enc_cls: 
         _target_: core.module.modules.nfn_layers.GaussianFourierFeatureTransform
         _partial_: true
         mapping_size: 16
-        scale: 6
-        # _target_: core.module.modules.nfn_layers.HNPSLinear
-        # _partial_: true
-        # out_channels: 32
-        # init_type: "xavier_normal"
+        scale: 3
+
+      hypernet:
+        _target_: core.module.modules.monomial_nfn.HyperNetwork
+        _partial_: true
+        hidden_size: 256
+        hidden_layers: 1
 
       head_cls:
-        _target_: core.module.modules.monomial_nfn.PerceiverPooling
+        _target_: core.module.modules.monomial_nfn.MlpHead
         _partial_: true
-        n_latent: 16
-        latent_dim: 1
-        reduce: true
-        attn_dropout: 0
-        ff_dropout: 0
-        self_per_cross_attn: 0
-        init_scale: 1.0
-
-
-      num_heads: 4
-      ff_factor: 4
-      dropout: 0
-      share_projections: false
+        sigmoid: false
+        num_out: 1
+        lnorm: false
+        pool_mode: "HNPS_param_mul_L2"
+        h_size: 1000
+        dropout: 0.0
+        output_scale: 1.0
 
 
 time_cutoff: 1.0
@@ -84,25 +132,25 @@ split_negative: True
 same_temperature_scheduler: True
 cd_trim_fraction: 0.1
 
-grad_clip: 1.0
+grad_clip: 100.0
 sigma: 1e-3
 sample_dt: 0.01
-save_every_dt: 0.5
-sample_time: 3.0
+save_every_dt: 0.1
+sample_time: 1.0
 
 train:
   optimizer:
     _target_: torch.optim.AdamW
-    lr: 1e-3
-    weight_decay: 2e-6
+    lr: 2e-3
+    weight_decay: 1e-2
 
   lr_scheduler:
-    # _target_: core.utils.utils.get_cosine_schedule_with_warmup
-    # num_warmup_steps: 0
-    # num_training_steps: ${system.train.trainer.max_steps}
-    _target_: torch.optim.lr_scheduler.MultiStepLR
-    milestones: [50, 100, 150, 200, 300, 400, 500]
-    gamma: 0.5
+    _target_: core.utils.utils.get_cosine_schedule_with_warmup
+    num_warmup_steps: 0
+    num_training_steps: ${system.train.trainer.max_steps}
+    # _target_: torch.optim.lr_scheduler.MultiStepLR
+    # milestones: [50, 100, 150, 200, 500, 600]
+    # gamma: 0.5
 
   trainer:
     _target_: pytorch_lightning.Trainer
@@ -116,7 +164,7 @@ train:
     inference_mode: false
 
     log_every_n_steps: 1
-    check_val_every_n_epoch: 20
+    check_val_every_n_epoch: 2
 
     callbacks:
       - _target_: pytorch_lightning.callbacks.ModelCheckpoint
@@ -125,7 +173,7 @@ train:
         mode: 'max'
         save_top_k: 1
         filename: 'best'
-        save_last: false
+        save_last: true
 
       - _target_: pytorch_lightning.callbacks.TQDMProgressBar
         refresh_rate: 1
