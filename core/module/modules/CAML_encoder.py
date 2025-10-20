@@ -5,8 +5,8 @@ from torch import nn
 from pydantic import BaseModel
 
 sys.path.append("/home/ubuntu/flowtolearn-D2NWG")
-from CAML.src.evaluation.utils import get_model
-from CAML.src.models.feature_extractors.pretrained_fe import get_fe_metadata
+#from CAML.src.evaluation.utils import get_model
+#from CAML.src.models.feature_extractors.pretrained_fe import get_fe_metadata
 # from CAML.src.evaluation.utils import get_model
 # from CAML.src.models.feature_extractors.pretrained_fe import get_fe_metadata
 from core.module.modules.setencoder_modules import PMA, SAB

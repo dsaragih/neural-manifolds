@@ -211,7 +211,7 @@ class CFTask(BaseTask):
                 criterion,
                 optimizer,
                 train_loader,
-                i if not self.quick_save else 0,
+                i,
                 train_layer,
             )
             # print("MFM PDATA SHAPE:", temp_mfm_pdata)
@@ -221,14 +221,15 @@ class CFTask(BaseTask):
                 and (i + 1) % (epoch // self.num_metric_savepoints) == 0
             ):
                 # if i < epoch and self.save_intermediate_weights:
-                temp_mfm_pdata, temp_mfm_accuracies, temp_mfm_losses, temp_mfm_grads = (
-                    ret
-                )
-                mfm_pdata.append(temp_mfm_pdata)
-                mfm_accuracies.append(temp_mfm_accuracies)
-                mfm_losses.append(temp_mfm_losses)
-                mfm_grads.append(temp_mfm_grads)
-                print(f"Saved intermediate weights at epoch {i}")
+                if ret is not None:
+                    temp_mfm_pdata, temp_mfm_accuracies, temp_mfm_losses, temp_mfm_grads = (
+                        ret
+                    )
+                    mfm_pdata.append(temp_mfm_pdata)
+                    mfm_accuracies.append(temp_mfm_accuracies)
+                    mfm_losses.append(temp_mfm_losses)
+                    mfm_grads.append(temp_mfm_grads)
+                    print(f"Saved intermediate weights at epoch {i}")
             acc = self.test(net, criterion, eval_loader)
             best_acc = max(acc, best_acc)
 
@@ -258,18 +259,19 @@ class CFTask(BaseTask):
 
             if i >= epoch:
                 if self.quick_save:
-                    temp_mfm_pdata, temp_mfm_accuracies, _, _ = ret
-                    temp_mfm_pdata = temp_mfm_pdata.reshape(
-                        -1, temp_mfm_pdata.shape[-1]
-                    )
-                    mfm_pdata.append(temp_mfm_pdata)
-                    # Decompose and append to save_model_accs
-                    save_model_accs.extend(
-                        [*temp_mfm_accuracies.reshape(-1).cpu().numpy()]
-                    )
-                    if len(mfm_pdata) * temp_mfm_pdata.shape[0] >= all_epoch - epoch:
-                        # Done!
-                        break
+                    if ret is not None:
+                        temp_mfm_pdata, temp_mfm_accuracies, _, _ = ret
+                        temp_mfm_pdata = temp_mfm_pdata.reshape(
+                            -1, temp_mfm_pdata.shape[-1]
+                        )
+                        mfm_pdata.append(temp_mfm_pdata)
+                        # Decompose and append to save_model_accs
+                        save_model_accs.extend(
+                            [*temp_mfm_accuracies.reshape(-1).cpu().numpy()]
+                        )
+                        if len(mfm_pdata) * temp_mfm_pdata.shape[0] >= all_epoch - epoch:
+                            # Done!
+                            break
                 else:
                     parameters.append(state_part(train_layer, net))
                     save_model_accs.append(acc)
@@ -377,7 +379,7 @@ class CFTask(BaseTask):
             correct += predicted.eq(targets).sum().item()
 
             if (
-                epoch < self.epoch
+                (epoch < self.epoch or self.quick_save)
                 and self.save_intermediate_weights
                 and batch_idx in savepoints
             ):
@@ -408,9 +410,11 @@ class CFTask(BaseTask):
             )
 
         if (
-            epoch < self.epoch
-            and self.save_intermediate_weights
-            and (epoch + 1) % (self.epoch // self.num_metric_savepoints) == 0
+            self.save_intermediate_weights
+            and (
+                (epoch < self.epoch and (epoch + 1) % (self.epoch // self.num_metric_savepoints) == 0)
+                or self.quick_save
+            )
         ):
             # if epoch < self.epoch and self.save_intermediate_weights:
             mfm_pdata = torch.stack(mfm_pdata)

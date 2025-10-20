@@ -3,7 +3,7 @@ defaults:
   - system: ae_mmfm_d2n_ae
   - _self_
 
-dir_prefix: /workspace/flow-to-learn
+dir_prefix: flow-to-learn/
 
 device:
   cuda_visible_devices:  "0,1,2,3,4,5,6"

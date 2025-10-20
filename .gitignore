@@ -1,0 +1,72 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+# Coverage
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Packaging
+build/
+dist/
+*.egg-info/
+
+# Virtual envs
+.env
+.env*/
+env/
+venv/
+.venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+logs/
+*.log
+
+# Project outputs and caches
+outputs/
+outputs-*/
+outputs-jko-testing/
+param_data*/
+checkpoints/
+runs/
+lightning_logs/
+wandb/
+/flow-to-learn/
+/run_outputs/
+
+# Generated model/data artifacts
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.npz
+*.npy
+
+# Hydra run directories (often nested under outputs)
+**/.hydra/
+
+# Local data caches
+/data/
+datasets/
+.cache/
+
+
+
